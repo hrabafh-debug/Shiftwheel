@@ -191,6 +191,7 @@ Hotovo:
   orientací, vícestránkový text → víc stránek PDF, PDF → obrázky/TXT, ZIP/TAR/TAR.GZ/GZ tam a zpět, diakritika v názvech, kolize názvů, `..` v tar
   záznamu, poškozený archiv/dokument, prázdné 7z, zrušení). Sady pro pandoc a LibreOffice se přeskakují, když nejsou nainstalované.
 
+- 9. 12. 2026 doinstalováno se souhlasem uživatele: pandoc 3.14 (`brew install pandoc`) a LibreOffice 26.8 (`brew install --cask libreoffice`, wrapper `/opt/homebrew/bin/soffice`). `make test` s nimi: 225 testů zelených, sady pandoc/LibreOffice už se nepřeskakují.
 Co je omezené bez pandoc / LibreOffice (na tomhle Macu ani jedno není, takže jejich cesty jsou jen pokryté testy argumentů, ne spuštěné):
 - Bez **LibreOffice**: tabulky (XLSX/XLS/ODS/Numbers → cokoli kromě CSV ↔ TSV), prezentace (PPTX/PPT/ODP/Keynote → cokoli), Pages, CSV → XLSX/ODS/PDF
   jsou šedé. DOC/DOCX/ODT/RTF → PDF funguje nativně, ale sazba je jednodušší (TextKit: žádné záhlaví/zápatí, složité tabulky a plovoucí obrázky
