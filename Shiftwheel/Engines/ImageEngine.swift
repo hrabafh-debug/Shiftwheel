@@ -67,7 +67,7 @@ enum ImageEngine {
         case .pdf: return try renderPDFFirstPage(url)
         case .svg: return try renderSVG(url)
         case .image, .rawImage: return try loadRaster(url)
-        case .folder, .other: throw JobError.unsupportedInput
+        case .video, .audio, .folder, .other: throw JobError.unsupportedInput
         }
     }
 

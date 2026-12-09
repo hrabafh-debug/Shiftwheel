@@ -30,7 +30,13 @@ enum OperationCatalog {
         ConvertImageOperation(format: .avif),
         ConvertImageOperation(format: .icns),
         ConvertImageOperation(format: .ico),
-    ]
+    ] + mediaOperations
+
+    /// Video first (MP4 … MP3), then audio; whichever kind is dragged, only the matching ones are offered.
+    static let mediaOperations: [any Operation] = [
+        MediaTarget.mp4, .mp4HEVC, .mov, .mkv, .webm, .gif, .mp3, .m4a, .avi,
+        .wav, .flac, .ogg, .opus, .aiff,
+    ].map { ConvertMediaOperation(target: $0) }
 
     /// The offer for a selection is the intersection of what each file supports: an operation shows up only when
     /// it is applicable to every kind.

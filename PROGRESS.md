@@ -100,8 +100,50 @@ Známá omezení:
 - Nastavení kvality, výstupní složky a počtu paralelních úloh zatím není v UI.
 - Dílky Nástroje a Akce kromě „Kopírovat cestu“ jsou pořád placeholder.
 
+## Fáze 4: Převod videa a audia ✅ (9. 12. 2026)
+
+Hotovo:
+- `FileKind` rozšířen o `.video(MediaFormat?)` a `.audio(MediaFormat?)` (UTType `.movie`/`.audio`, pro MKV a další dynamické typy rozhoduje
+  přípona). `Engines/MediaFormat.swift`: `MediaFormat` (vstupní kontejnery/kodeky podle přípony), `MediaTarget` (výstupy), `MediaPlan`
+  (čistá funkce: který engine zpracuje dvojici vstup → výstup).
+- Nabídka na stránce Převést (`ConvertMediaOperation`, jedna operace na cíl, řazení v `OperationCatalog.mediaOperations`):
+  video → MP4 (H.264), HEVC (MP4), MOV, MKV, WEBM, GIF, MP3, M4A, AVI; audio → MP3, M4A, WAV, FLAC, OGG, OPUS, AIFF.
+  Z videa se zvuk tahá jen do MP3/M4A. Vlastní formát se skrývá (u MP4 zůstane HEVC); video + audio dohromady → jen MP3/M4A.
+  U MP4/MOV vstupu se vejdou všechny dílky bez „DALŠÍ…“, jinak se poslední dva přelijí.
+- **AVFoundation** (`AVExportEngine`, `AVAssetExportSession`, hardware): MP4/MOV (H.264 `HighestQuality`, HEVC `HEVCHighestQuality`) a M4A,
+  když umí AVFoundation číst vstup (MP4, M4V, MOV, MP3, M4A, AAC, WAV, AIFF, CAF). Funguje **bez ffmpeg**. Exportér nepřepisuje existující
+  soubor, proto zapisuje do skrytého `.shiftwheel-<uuid>.<ext>` vedle cíle a ten pak atomicky nahradí rezervovaný (prázdný) výstup
+  (`replaceItemAt`); dočasný soubor je v `PartialOutputs`. Když AVFoundation export nejde spustit (neobvyklý kodek, DRM…), zkusí se ffmpeg.
+- **ffmpeg** (`FFmpegEngine`, `FFmpegArguments`): vše ostatní. H.264 `libx264 -crf 20` + AAC 192k, HEVC `libx265 -crf 24 -tag:v hvc1`,
+  WebM `libvpx-vp9 -crf 32` + Opus, AVI `mpeg4` + MP3, GIF (15 fps, max 640 px, paleta, **max. 60 s**), MP3 `-q:a 2`, FLAC, WAV (16 bit),
+  AIFF, Opus 128k, OGG `libvorbis` (když chybí, nativní `vorbis -strict -2` – na tomhle Macu libvorbis není). Video: první video stopa +
+  všechny audio stopy, sudé rozměry (yuv420p), titulky se zahazují. Kvalita je v `MediaEngine.Options` (UI zatím nemá, fáze 8).
+  Před spuštěním se přes `ffmpeg -encoders` zkontroluje, že potřebný encoder existuje (`JobError.encoderMissing`).
+- **Průběh**: `-progress pipe:1` → `FFmpegProgressParser` (`out_time_us` / celková délka z `ffprobe`, nikdy neklesá, `progress=end` = 100 %);
+  AVFoundation: `session.progress` po 200 ms. Obojí jde přes `JobContext.reportProgress` do existujícího HUD. Bez ffprobe zůstává
+  neurčitý průběh až do konce.
+- **Zrušení**: ffmpeg → `ProcessRunner` pošle SIGTERM (task cancel i ukončení appky), AVFoundation → `cancelExport()`; rozdělané soubory
+  (rezervovaný výstup i dočasný) se smažou. `ProcessRunner.run` umí navíc `onOutputLine` (stdout po řádcích, doběhne celý před návratem).
+- **Chyby česky**: chybí ffmpeg → šedý dílek „Chybí ffmpeg – brew install ffmpeg“ (jen tam, kde AVFoundation nestačí) a při pokusu
+  `JobError.toolMissing` ještě **před** vytvořením výstupu; video bez zvuku → „V tomhle souboru není žádná zvuková stopa.“; poškozený
+  soubor, plný disk a chybějící encoder se z stderr ffmpeg mapují na srozumitelné hlášky (`FFmpegFailure`), detail jde do `Log.engine`.
+- Výstup, kolize (`clip 2.mp4`), nepřepisování a nemazání originálů: sdílený `OutputNamer`/`OutputFolderResolver` z fáze 3.
+- Testy: 139 celkem zelených. Nové (`Tests/MediaTests.swift`): mapování přípon a `FileKind`, volba enginu, nabídky (s/bez ffmpeg, mix,
+  8 dílků), argumenty ffmpeg pro každý cíl, parser průběhu + `LineBuffer` + seznam encoderů + mapování chyb, pojmenování, streamování
+  `ProcessRunner`, a konverze naostro na krátkých klipech generovaných ffmpegem do tmp (AVFoundation bez ffmpeg: MOV→MP4, HEVC, M4A;
+  ffmpeg: MKV→MP4/HEVC/MOV/WEBM/AVI/GIF s monotónním průběhem, audio→MP3/FLAC/OGG/OPUS/AIFF, video bez zvuku, poškozený soubor,
+  chybějící ffmpeg, kolize jmen, zrušení ffmpeg i AVFoundation). Konverzní sada se přeskočí, když ffmpeg není nainstalovaný.
+
+Známá omezení:
+- GIF jako vstup (obrázek) se na video nepřevádí; animovaný GIF se čte jen jako obrázek.
+- MKV/AVI/WebM se vždy překódují (žádný remux bez ztráty); titulky a kapitoly se nepřenášejí; víc audio stop se kóduje všechny, ale
+  u audio cílů se bere jen první.
+- WAV/AIFF/FLAC/MP3/OGG/OPUS výstup jde vždy přes ffmpeg (AVFoundation jen M4A).
+- Nastavení kvality, bitrate a limit GIF zatím není v UI. Ruční ověření živým gestem čeká na uživatele.
+
 ## Další kroky
 
 - Ruční ověření gesta a převodu (Finder, plocha, jiné aplikace; Shift před/po začátku tažení; Q/E/Esc; fullscreen Space;
   2. monitor) a doladění podle pocitu.
-- **Fáze 4+** viz `PROMPT.md` sekce 7 (video/audio přes AVFoundation/ffmpeg, PDF, dokumenty, archivy, nástroje…).
+- Ruční ověření převodu videa/audia (MOV→MP4, MKV→MP4, video→MP3, audio→M4A, zrušení z HUD, bez ffmpeg v PATH).
+- **Fáze 5+** viz `PROMPT.md` sekce 7 (PDF, dokumenty, tabulky, archivy, nástroje…).

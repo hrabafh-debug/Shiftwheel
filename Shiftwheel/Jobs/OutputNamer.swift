@@ -100,6 +100,8 @@ final class PartialOutputs: Sendable {
     }
 
     private static func remove(_ url: URL) {
+        // Already gone (e.g. the exporter cleaned up after itself) – nothing to do.
+        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return }
         do {
             try FileManager.default.removeItem(at: url)
         } catch {

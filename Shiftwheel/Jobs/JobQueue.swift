@@ -5,6 +5,7 @@ struct JobContext: Sendable {
     let resolver: OutputFolderResolver
     let tools: ToolLocator
     let imageOptions: ImageEngine.Options
+    let mediaOptions: MediaEngine.Options
     /// 0…1; call it from any thread.
     let reportProgress: @Sendable (Double) -> Void
 
@@ -43,6 +44,7 @@ actor JobQueue {
     private let resolver: OutputFolderResolver
     private let tools: ToolLocator
     private let imageOptions: ImageEngine.Options
+    private let mediaOptions: MediaEngine.Options
     private var maxConcurrent: Int
     private var pending: [JobSpec] = []
     private var running: [UUID: Task<Void, Never>] = [:]
@@ -51,13 +53,15 @@ actor JobQueue {
         maxConcurrent: Int = 2,
         resolver: OutputFolderResolver,
         tools: ToolLocator = ToolLocator(),
-        imageOptions: ImageEngine.Options = .init()
+        imageOptions: ImageEngine.Options = .init(),
+        mediaOptions: MediaEngine.Options = .init()
     ) {
         (events, continuation) = AsyncStream.makeStream(of: JobEvent.self)
         self.maxConcurrent = max(maxConcurrent, 1)
         self.resolver = resolver
         self.tools = tools
         self.imageOptions = imageOptions
+        self.mediaOptions = mediaOptions
     }
 
     deinit {
@@ -100,7 +104,7 @@ actor JobQueue {
             continuation.yield(.started(spec))
             let continuation = continuation
             let context = JobContext(
-                resolver: resolver, tools: tools, imageOptions: imageOptions,
+                resolver: resolver, tools: tools, imageOptions: imageOptions, mediaOptions: mediaOptions,
                 reportProgress: { continuation.yield(.progress(spec.id, min(max($0, 0), 1))) }
             )
             running[spec.id] = Task.detached(priority: .userInitiated) { [weak self] in

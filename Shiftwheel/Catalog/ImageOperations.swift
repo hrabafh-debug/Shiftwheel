@@ -56,7 +56,7 @@ struct CombineImagesToPDFOperation: Operation {
         let combinable = kinds.allSatisfy { kind in
             switch kind {
             case .image, .rawImage, .svg: true
-            case .pdf, .folder, .other: false
+            case .pdf, .video, .audio, .folder, .other: false
             }
         }
         return kinds.count >= 2 && combinable ? .enabled : .unavailable

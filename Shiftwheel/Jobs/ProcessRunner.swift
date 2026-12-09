@@ -17,13 +17,25 @@ final class ManagedProcess: @unchecked Sendable {
 
     private let state = OSAllocatedUnfairLock(initialState: State())
     private let process = Process()
+    /// Parent's copy of the stdout pipe's write end; closed right after launch so the reader sees EOF.
+    private let outputWriter: FileHandle?
 
-    init(executable: URL, arguments: [String], stderr: FileHandle?) {
+    init(executable: URL, arguments: [String], stderr: FileHandle?, stdout: Pipe? = nil) {
         process.executableURL = executable
         process.arguments = arguments
         process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
+        process.standardOutput = stdout ?? FileHandle.nullDevice
         process.standardError = stderr ?? FileHandle.nullDevice
+        outputWriter = stdout?.fileHandleForWriting
+    }
+
+    private func closeOutputWriter() {
+        guard let outputWriter else { return }
+        do {
+            try outputWriter.close()
+        } catch {
+            Log.jobs.debug("stdout pipe already closed")
+        }
     }
 
     func runToCompletion() async throws -> Int32 {
@@ -38,7 +50,9 @@ final class ManagedProcess: @unchecked Sendable {
                     try process.run()
                     current.started = true
                 }
+                closeOutputWriter()
             } catch {
+                closeOutputWriter()
                 continuation.resume(throwing: error)
             }
         }
@@ -76,8 +90,14 @@ final class ProcessRegistry: Sendable {
 
 enum ProcessRunner {
     /// Runs `executable` and waits for it. Cancelling the surrounding task terminates the process and throws
-    /// `CancellationError`. stdout is discarded; stderr is captured (tail only).
-    static func run(executable: URL, arguments: [String]) async throws -> ProcessResult {
+    /// `CancellationError`. stderr is captured (tail only). stdout is discarded unless `onOutputLine` is given:
+    /// then every line is delivered to it (from a background task, in order) and all of it has been delivered
+    /// by the time this returns.
+    static func run(
+        executable: URL,
+        arguments: [String],
+        onOutputLine: (@Sendable (String) -> Void)? = nil
+    ) async throws -> ProcessResult {
         try Task.checkCancellation()
         let errorFile = FileManager.default.temporaryDirectory
             .appendingPathComponent("shiftwheel-\(UUID().uuidString).stderr")
@@ -92,15 +112,36 @@ enum ProcessRunner {
             }
         }
 
-        let managed = ManagedProcess(executable: executable, arguments: arguments, stderr: errorHandle)
+        let outputPipe = onOutputLine == nil ? nil : Pipe()
+        let managed = ManagedProcess(executable: executable, arguments: arguments, stderr: errorHandle, stdout: outputPipe)
         ProcessRegistry.shared.register(managed)
         defer { ProcessRegistry.shared.unregister(managed) }
 
-        let status = try await withTaskCancellationHandler {
-            try await managed.runToCompletion()
-        } onCancel: {
-            managed.cancel()
+        // Ends at EOF, i.e. once the process (and the parent's copy of the pipe) is gone.
+        let reader: Task<Void, Never>? = {
+            guard let outputPipe, let onOutputLine else { return nil }
+            let handle = outputPipe.fileHandleForReading
+            return Task.detached {
+                do {
+                    for try await line in handle.bytes.lines { onOutputLine(line) }
+                } catch {
+                    Log.jobs.error("Reading process output failed: \(error.localizedDescription, privacy: .public)")
+                }
+            }
+        }()
+
+        let status: Int32
+        do {
+            status = try await withTaskCancellationHandler {
+                try await managed.runToCompletion()
+            } onCancel: {
+                managed.cancel()
+            }
+        } catch {
+            await reader?.value
+            throw error
         }
+        await reader?.value
         try Task.checkCancellation()
         return ProcessResult(status: status, stderrTail: tail(of: errorFile))
     }
