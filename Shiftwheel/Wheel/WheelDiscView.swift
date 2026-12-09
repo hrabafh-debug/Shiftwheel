@@ -5,8 +5,8 @@ struct WheelDisplayItem: Identifiable, Hashable, Sendable {
     let label: String
     let symbol: String?
 
-    init(_ label: String, symbol: String? = nil) {
-        self.id = label
+    init(_ label: String, symbol: String? = nil, id: String? = nil) {
+        self.id = id ?? label
         self.label = label
         self.symbol = symbol
     }
@@ -18,8 +18,16 @@ struct WheelDiscView: View {
     let highlightedIndex: Int?
     let centerText: String
     var scale: CGFloat = 1
+    /// Identity of the page; changing it swaps the petal ring with a turn transition.
+    var pageID: Int = 0
+    /// +1 when moving to the next page (E), -1 for the previous one (Q).
+    var pageDirection: Int = 1
+    /// False while hidden; switching to true unfolds the petals one after another (15 ms apart).
+    var isRevealed: Bool = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let petalStagger: Double = 0.015
 
     var body: some View {
         let layout = WheelLayout.standard(segmentCount: max(items.count, 1), scale: scale)
@@ -31,9 +39,14 @@ struct WheelDiscView: View {
                 .overlay(Circle().strokeBorder(Theme.hairline, lineWidth: 1))
                 .shadow(color: .black.opacity(0.45), radius: 18 * scale, y: 8 * scale)
 
-            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                segment(item, index: index, layout: layout)
+            ZStack {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    segment(item, index: index, layout: layout)
+                }
             }
+            .frame(width: size, height: size)
+            .id(pageID)
+            .transition(ringTransition)
 
             centerPill(layout: layout)
         }
@@ -41,9 +54,20 @@ struct WheelDiscView: View {
         .environment(\.colorScheme, .dark)
     }
 
+    /// The incoming ring turns in from the side of travel; the outgoing one fades out slightly enlarged.
+    private var ringTransition: AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        let turn = pageDirection >= 0 ? -34.0 : 34.0
+        return .asymmetric(
+            insertion: .modifier(active: RingTurn(degrees: turn, scale: 0.92, opacity: 0), identity: .identity),
+            removal: .modifier(active: RingTurn(degrees: 0, scale: 1.06, opacity: 0), identity: .identity)
+        )
+    }
+
     private func segment(_ item: WheelDisplayItem, index: Int, layout: WheelLayout) -> some View {
         let range = layout.degreesRange(of: index)
         let isHighlighted = index == highlightedIndex
+        let isShown = isRevealed || reduceMotion
         let shape = WheelSegmentShape(
             startDegrees: range.lowerBound,
             endDegrees: range.upperBound,
@@ -75,24 +99,57 @@ struct WheelDiscView: View {
         }
         .scaleEffect(isHighlighted && !reduceMotion ? 1.045 : 1)
         .animation(.spring(duration: 0.22, bounce: 0.3), value: isHighlighted)
+        .scaleEffect(isShown ? 1 : 0.6)
+        .opacity(isShown ? 1 : 0)
+        .animation(revealAnimation(index: index), value: isRevealed)
         .accessibilityElement()
         .accessibilityLabel(item.label)
         .accessibilityAddTraits(isHighlighted ? .isSelected : [])
     }
 
+    private func revealAnimation(index: Int) -> Animation {
+        isRevealed
+            ? .spring(duration: 0.28, bounce: 0.25).delay(Double(index) * Self.petalStagger)
+            : .easeOut(duration: 0.08)
+    }
+
     private func centerPill(layout: WheelLayout) -> some View {
-        ZStack {
+        let ringDiameter = (layout.innerRadius - 6 * scale) * 2
+        return ZStack {
             Circle()
                 .strokeBorder(Theme.hairline, lineWidth: 1)
-                .frame(width: (layout.innerRadius - 6 * scale) * 2, height: (layout.innerRadius - 6 * scale) * 2)
+                .frame(width: ringDiameter, height: ringDiameter)
             Text(centerText)
                 .font(.system(size: 12 * scale, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(.white)
-                .lineLimit(1)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: ringDiameter - 22 * scale)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 9 * scale)
                 .padding(.vertical, 5 * scale)
-                .background(Capsule(style: .continuous).fill(Color.white.opacity(0.09)))
+                .background(
+                    RoundedRectangle(cornerRadius: 11 * scale, style: .continuous)
+                        .fill(Color.white.opacity(0.09))
+                )
         }
+    }
+}
+
+/// Rotation + scale + fade used by the page-switch transition.
+private struct RingTurn: ViewModifier {
+    let degrees: Double
+    let scale: CGFloat
+    let opacity: Double
+
+    static let identity = RingTurn(degrees: 0, scale: 1, opacity: 1)
+
+    func body(content: Content) -> some View {
+        content
+            .rotationEffect(.degrees(degrees))
+            .scaleEffect(scale)
+            .opacity(opacity)
     }
 }

@@ -8,6 +8,8 @@ enum SettingsKey: String {
     case wheelScale
     case openingPage
     case keepWheelOnShiftRelease
+    /// Index of the page where the last action ran (for OpeningPage.lastUsed).
+    case lastUsedPage
 }
 
 /// Which wheel page Shift opens.

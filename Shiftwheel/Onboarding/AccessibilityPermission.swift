@@ -9,6 +9,8 @@ import Observation
 final class AccessibilityPermission {
     private(set) var isTrusted: Bool
     @ObservationIgnored private var pollTask: Task<Void, Never>?
+    /// Called whenever the trust state flips (e.g. to start or stop the key event tap).
+    @ObservationIgnored var onTrustChange: (@MainActor (Bool) -> Void)?
 
     private static let settingsURL = URL(
         string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
@@ -23,8 +25,9 @@ final class AccessibilityPermission {
     func requestAccess() {
         // Literal value of kAXTrustedCheckOptionPrompt; the global is not concurrency-safe in Swift 6.
         let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-        isTrusted = AXIsProcessTrustedWithOptions(options)
-        if !isTrusted {
+        let trusted = AXIsProcessTrustedWithOptions(options)
+        update(trusted)
+        if !trusted {
             openSystemSettings()
         }
     }
@@ -35,10 +38,14 @@ final class AccessibilityPermission {
     }
 
     func refresh() {
-        let trusted = AXIsProcessTrusted()
+        update(AXIsProcessTrusted())
+    }
+
+    private func update(_ trusted: Bool) {
         guard trusted != isTrusted else { return }
         isTrusted = trusted
         Log.permissions.info("Accessibility trust changed: \(trusted)")
+        onTrustChange?(trusted)
     }
 
     private func startPolling() {

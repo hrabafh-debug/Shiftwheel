@@ -16,12 +16,7 @@ struct WheelDemoView: View {
             let highlight = reduceMotion ? 0 : (counter % Self.ticksPerPage) % page.items.count
 
             VStack(spacing: 22) {
-                WheelDiscView(items: page.items, highlightedIndex: highlight, centerText: "2,4 MB")
-                    .id(pageIndex)
-                    .transition(reduceMotion ? .opacity : .asymmetric(
-                        insertion: .scale(scale: 0.9).combined(with: .opacity),
-                        removal: .scale(scale: 1.05).combined(with: .opacity)
-                    ))
+                WheelDiscView(items: page.items, highlightedIndex: highlight, centerText: "2,4 MB", pageID: pageIndex)
 
                 PageHint(title: page.title, pageIndex: pageIndex, pageCount: pages.count)
             }

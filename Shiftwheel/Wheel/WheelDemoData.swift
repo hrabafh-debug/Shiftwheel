@@ -22,10 +22,10 @@ enum WheelDemoData {
         ]),
         Page(title: "Akce", items: [
             WheelDisplayItem("AIRDROP", symbol: "dot.radiowaves.left.and.right"),
-            WheelDisplayItem("PŘIPÍCHNOUT", symbol: "pin"),
+            WheelDisplayItem("PŘIPNOUT", symbol: "pin"),
             WheelDisplayItem("KOPÍROVAT", symbol: "doc.on.doc"),
             WheelDisplayItem("PŘESUNOUT", symbol: "folder"),
-            WheelDisplayItem("CESTA", symbol: "link"),
+            WheelDisplayItem("CESTA", symbol: "link", id: WheelAction.copyPath.rawValue),
             WheelDisplayItem("TERMINÁL", symbol: "terminal"),
         ]),
     ]

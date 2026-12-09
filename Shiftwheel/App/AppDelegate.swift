@@ -5,12 +5,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let permission = AccessibilityPermission()
     let toolLocator = ToolLocatorModel()
     private let onboarding = OnboardingWindowController()
+    private var wheelController: WheelController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppSettings.registerDefaults()
         Log.app.info("Shiftwheel launched, accessibility trusted: \(self.permission.isTrusted)")
 
         guard !Self.isRunningTests else { return }
+
+        let controller = WheelController(permission: permission)
+        controller.start()
+        wheelController = controller
 
         let completed = UserDefaults.standard.bool(forKey: SettingsKey.hasCompletedOnboarding.rawValue)
         if !completed || !permission.isTrusted {
