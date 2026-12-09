@@ -1,0 +1,65 @@
+name: Shiftwheel
+options:
+  bundleIdPrefix: app.shiftwheel
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+  developmentLanguage: cs
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    ARCHS: arm64
+    ONLY_ACTIVE_ARCH: YES
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+    DEAD_CODE_STRIPPING: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+targets:
+  Shiftwheel:
+    type: application
+    platform: macOS
+    sources:
+      - path: Shiftwheel
+    info:
+      path: Shiftwheel/Info.plist
+      properties:
+        CFBundleDisplayName: Shiftwheel
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSUIElement: true
+        LSApplicationCategoryType: public.app-category.utilities
+        NSHumanReadableCopyright: "Shiftwheel – vše běží lokálně."
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.shiftwheel.Shiftwheel
+        PRODUCT_NAME: Shiftwheel
+        GENERATE_INFOPLIST_FILE: NO
+        ENABLE_APP_SANDBOX: NO
+
+  ShiftwheelTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: Shiftwheel
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.shiftwheel.ShiftwheelTests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  Shiftwheel:
+    build:
+      targets:
+        Shiftwheel: all
+        ShiftwheelTests: [test]
+    test:
+      targets:
+        - ShiftwheelTests

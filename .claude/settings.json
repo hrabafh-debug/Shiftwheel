@@ -1,0 +1,7 @@
+{
+  "enabledPlugins": {
+    "shopify-ai-toolkit@claude-plugins-official": false,
+    "aws-startup-advisor@claude-plugins-official": false,
+    "taste-skill@taste-skill": false
+  }
+}
