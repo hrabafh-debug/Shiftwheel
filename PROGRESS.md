@@ -95,6 +95,15 @@ Hotovo:
   `JobQueue` (limit paralelismu, zrušení), `ProcessRunner` (zrušení zabije proces). Fixtury se generují v testech do tmp.
 - Nalezená chyba při testech: `CGPDFPage.getDrawingTransform` stránku nikdy nezvětšuje – render PDF se musí škálovat ručně.
 
+Ověřeno živě (9. 12. 2026, skriptovaný reálný drag přes CGEvent: stisk na souboru ve Finderu → pomalé tažení → tap Shiftu → najetí na dílek → puštění):
+- tažení se pozná, Shift otevře kolečko, kolečko zůstane po puštění Shiftu, drop na WEBP a JPG vytvořil `ukazka foto.webp` / `.jpg`
+  vedle originálu (správné rozměry, JPG bez alfy, WebP s alfou), originál nedotčen, v logu `Queued 1 job(s)`.
+- Neověřeno očima: vzhled kolečka/HUD (screenshoty nástroje Shiftwheel nezachytí) a Esc / Q / E / šedý dílek / „DALŠÍ…“ živě.
+- Notifikace: `requestAuthorization` vrací „Notifications are not allowed for this application“ (ad-hoc podpis / nepovolené v Nastavení
+  systému → Oznámení) – chyba se jen zaloguje, HUD a zvuk fungují. Zkontrolovat po stálém podpisu.
+- Poznámka k testování: syntetický `left_click_drag` s modifikátorem Shift kolečko neotevře (neposílá `flagsChanged`) a otevře se
+  uprostřed cíle (kurzor je při otevření už na konci tahu) – pro ruční testy použít pomalý drag se skutečným tapem Shiftu.
+
 Známá omezení:
 - Animovaný GIF / vícestránkový TIFF se čte jen první snímek. 16bit obrázky se ukládají jako 8bit.
 - Nastavení kvality, výstupní složky a počtu paralelních úloh zatím není v UI.
