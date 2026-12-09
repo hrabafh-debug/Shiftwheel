@@ -13,6 +13,11 @@ struct JobContext: Sendable {
         try await resolver.claim(for: input, extension: ext)
     }
 
+    /// Empty folder for results made of several files (PDF pages, an extracted archive).
+    func claimFolder(for input: URL) async throws -> URL {
+        try await resolver.claimFolder(for: input)
+    }
+
     func completeOutput(_ url: URL) { PartialOutputs.shared.complete(url) }
     func discardOutput(_ url: URL) { PartialOutputs.shared.discard(url) }
 }

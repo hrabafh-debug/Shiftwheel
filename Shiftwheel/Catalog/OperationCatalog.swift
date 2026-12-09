@@ -20,6 +20,7 @@ enum OperationCatalog {
     static let all: [any Operation] = [
         ConvertImageOperation(format: .png),
         ConvertImageOperation(format: .jpeg),
+        ConvertPDFToTextOperation(),
         ConvertImageOperation(format: .webp),
         ConvertImageOperation(format: .heic),
         ConvertImageOperation(format: .pdf),
@@ -30,13 +31,24 @@ enum OperationCatalog {
         ConvertImageOperation(format: .avif),
         ConvertImageOperation(format: .icns),
         ConvertImageOperation(format: .ico),
-    ] + mediaOperations
+    ] + mediaOperations + documentOperations + archiveOperations
 
     /// Video first (MP4 … MP3), then audio; whichever kind is dragged, only the matching ones are offered.
     static let mediaOperations: [any Operation] = [
         MediaTarget.mp4, .mp4HEVC, .mov, .mkv, .webm, .gif, .mp3, .m4a, .avi,
         .wav, .flac, .ogg, .opus, .aiff,
     ].map { ConvertMediaOperation(target: $0) }
+
+    /// Documents, spreadsheets and presentations: only the targets that fit the dragged format are offered.
+    static let documentOperations: [any Operation] = [
+        DocumentTarget.pdf, .docx, .txt, .html, .rtf, .md, .epub, .odt, .doc,
+        .csv, .xlsx, .ods, .tsv, .png, .jpg, .pptx, .odp,
+    ].map { ConvertDocumentOperation(target: $0) }
+
+    /// Unpacking first, then packing: one item per archive, a whole selection into one archive.
+    static let archiveOperations: [any Operation] = [ExtractArchiveOperation()]
+        + [ArchiveTarget.zip, .tarGz, .tar, .gz].map { CreateArchiveOperation(target: $0, combine: false) }
+        + [ArchiveTarget.zip, .tarGz, .tar].map { CreateArchiveOperation(target: $0, combine: true) }
 
     /// The offer for a selection is the intersection of what each file supports: an operation shows up only when
     /// it is applicable to every kind.

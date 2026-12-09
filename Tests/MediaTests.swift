@@ -34,7 +34,8 @@ struct MediaFormatTests {
         #expect(kind("mkv") == .video(.mkv))
         // Still images, not video.
         #expect(kind("gif") == .image(.gif))
-        #expect(kind("txt") == .other)
+        #expect(kind("txt") == .document(.txt))
+        #expect(kind("swift") == .other)
     }
 
     @Test func containersAreNotImageInput() {
@@ -92,12 +93,14 @@ struct MediaOfferTests {
     }
 
     @Test func mixedVideoAndAudioIntersectsToExtractionTargets() {
-        #expect(labels([.video(.mov), .audio(.wav)], all) == ["MP3", "M4A"])
+        #expect(labels([.video(.mov), .audio(.wav)], all) == ["MP3", "M4A", "ZIP", "TAR.GZ", "TAR"])
     }
 
     @Test func mediaDoesNotMixWithImagesOrOtherFiles() {
-        #expect(labels([.video(.mp4), .image(.png)], all).isEmpty)
-        #expect(labels([.audio(.mp3), .other], all).isEmpty)
+        // Only the generic „pack the selection“ petals are shared with other kinds.
+        let packing = ["ZIP", "TAR.GZ", "TAR"]
+        #expect(labels([.video(.mp4), .image(.png)], all) == packing)
+        #expect(labels([.audio(.mp3), .other], all) == packing)
         #expect(labels([.image(.png)], all).allSatisfy { !["MP4", "MP3", "MKV"].contains($0) })
     }
 

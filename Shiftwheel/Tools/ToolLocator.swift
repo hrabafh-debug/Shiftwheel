@@ -8,6 +8,8 @@ enum ExternalTool: String, CaseIterable, Identifiable, Sendable {
     case exiftool
     case pandoc
     case avifenc
+    /// LibreOffice's command-line launcher (spreadsheets, presentations, high-fidelity Office conversions).
+    case soffice
 
     var id: String { rawValue }
     var executableName: String { rawValue }
@@ -20,7 +22,13 @@ enum ExternalTool: String, CaseIterable, Identifiable, Sendable {
         case .exiftool: "exiftool"
         case .pandoc: "pandoc"
         case .avifenc: "libavif"
+        case .soffice: "libreoffice"
         }
+    }
+
+    /// What to type to install it (LibreOffice is a cask).
+    var brewInstallCommand: String {
+        self == .soffice ? "brew install --cask libreoffice" : "brew install \(brewFormula)"
     }
 
     var purpose: String {
@@ -31,13 +39,14 @@ enum ExternalTool: String, CaseIterable, Identifiable, Sendable {
         case .exiftool: "Metadata (zobrazení a mazání)"
         case .pandoc: "Převod dokumentů (DOCX, EPUB, Markdown…)"
         case .avifenc: "Export do AVIF"
+        case .soffice: "Tabulky, prezentace a věrné Office dokumenty (LibreOffice)"
         }
     }
 
     var isRequired: Bool {
         switch self {
         case .ffmpeg, .ffprobe, .cwebp: true
-        case .exiftool, .pandoc, .avifenc: false
+        case .exiftool, .pandoc, .avifenc, .soffice: false
         }
     }
 }
@@ -46,6 +55,9 @@ enum ExternalTool: String, CaseIterable, Identifiable, Sendable {
 struct ToolLocator: Sendable {
     static let defaultSearchDirectories: [URL] = [
         "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin",
+        // LibreOffice ships its launcher inside the app bundle (system-wide or per user).
+        "/Applications/LibreOffice.app/Contents/MacOS",
+        NSHomeDirectory() + "/Applications/LibreOffice.app/Contents/MacOS",
     ].map { URL(fileURLWithPath: $0, isDirectory: true) }
 
     var searchDirectories: [URL] = ToolLocator.defaultSearchDirectories

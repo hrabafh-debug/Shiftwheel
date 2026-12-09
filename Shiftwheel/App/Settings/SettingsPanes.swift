@@ -84,7 +84,7 @@ struct ToolsSettingsPane: View {
                             Label(url.path(percentEncoded: false), systemImage: "checkmark.circle.fill")
                                 .labelStyle(StatusLabelStyle(color: .green))
                         } else {
-                            Label("Chybí – brew install \(tool.brewFormula)", systemImage: "xmark.circle")
+                            Label("Chybí – \(tool.brewInstallCommand)", systemImage: "xmark.circle")
                                 .labelStyle(StatusLabelStyle(color: tool.isRequired ? .orange : .secondary))
                         }
                     } label: {
@@ -96,7 +96,7 @@ struct ToolsSettingsPane: View {
                 }
             } footer: {
                 HStack {
-                    Text("Hledám v /opt/homebrew/bin, /usr/local/bin a /usr/bin. Nic se neinstaluje bez tvého souhlasu.")
+                    Text("Hledám v /opt/homebrew/bin, /usr/local/bin, /usr/bin a v Aplikacích (LibreOffice). Nic se neinstaluje bez tvého souhlasu.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()

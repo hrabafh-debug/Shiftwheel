@@ -11,6 +11,9 @@ enum FileKind: Hashable, Sendable {
     /// Video container ffmpeg / AVFoundation can read; the format is nil for ones Shiftwheel does not name.
     case video(MediaFormat?)
     case audio(MediaFormat?)
+    /// Text document, spreadsheet or presentation (by extension).
+    case document(DocumentFormat)
+    case archive(ArchiveFormat)
     case folder
     case other
 
@@ -18,7 +21,7 @@ enum FileKind: Hashable, Sendable {
     var isImageInput: Bool {
         switch self {
         case .image, .rawImage, .svg, .pdf: true
-        case .video, .audio, .folder, .other: false
+        case .video, .audio, .document, .archive, .folder, .other: false
         }
     }
 
@@ -46,9 +49,20 @@ enum FileKind: Hashable, Sendable {
         }
     }
 
-    static func detect(contentType: UTType?, isDirectory: Bool, isPackage: Bool, fileExtension: String? = nil) -> FileKind {
-        if isPackage { return .other }
+    static func detect(
+        contentType: UTType?, isDirectory: Bool, isPackage: Bool, fileExtension: String? = nil, fileName: String? = nil
+    ) -> FileKind {
+        let document = fileExtension.flatMap(DocumentFormat.init(fileExtension:))
+        if isPackage {
+            // RTFD, Pages, Keynote and Numbers are bundles; any other bundle (an app…) is not ours.
+            if let document, document.isPackage { return .document(document) }
+            return .other
+        }
         if isDirectory { return .folder }
+        // Extension wins over the UTType here: DOCX/XLSX/EPUB/… conform to „zip“, many others have dynamic types.
+        if let document { return .document(document) }
+        let archiveName = fileName ?? fileExtension.map { "x." + $0 }
+        if let archive = archiveName.flatMap(ArchiveFormat.init(fileName:)) { return .archive(archive) }
         let mediaFormat = fileExtension.flatMap(MediaFormat.init(fileExtension:))
         guard let type = contentType else { return media(from: mediaFormat) }
         // Order matters: SVG, RAW and PDF are detected before the generic image check
@@ -78,7 +92,8 @@ enum FileKind: Hashable, Sendable {
             contentType: type,
             isDirectory: values?.isDirectory ?? false,
             isPackage: values?.isPackage ?? false,
-            fileExtension: resolved.pathExtension
+            fileExtension: resolved.pathExtension,
+            fileName: resolved.lastPathComponent
         )
     }
 }

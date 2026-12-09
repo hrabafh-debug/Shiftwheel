@@ -19,6 +19,12 @@ enum JobError: Error, LocalizedError, Sendable, Equatable {
     case cannotWrite
     case diskFull
     case writeFailed(code: Int32)
+    /// A built-in tool (textutil, bsdtar, gzip…) failed; `detail` is for the log.
+    case conversionFailed(tool: String, detail: String)
+    case noText
+    case cannotExtract
+    case unsafeArchive
+    case notAFile
     case unknown(String)
 
     var errorDescription: String? {
@@ -30,7 +36,7 @@ enum JobError: Error, LocalizedError, Sendable, Equatable {
         case .passwordProtected: "Tenhle soubor je chráněný heslem."
         case .unsupportedInput: "Tenhle typ souboru zatím neumím převést."
         case .cannotEncode(let format): "Obrázek se nepodařilo uložit jako \(format)."
-        case .toolMissing(let tool): "Chybí nástroj \(tool.executableName). Nainstaluj ho přes Homebrew: brew install \(tool.brewFormula)."
+        case .toolMissing(let tool): "Chybí nástroj \(tool.executableName). Nainstaluj ho přes Homebrew: \(tool.brewInstallCommand)."
         case .toolFailed(let tool, _): "Nástroj \(tool.executableName) skončil chybou."
         case .encoderMissing(let encoder): "Tvůj ffmpeg neumí kódovat \(encoder). Přeinstaluj ho přes Homebrew: brew reinstall ffmpeg."
         case .noAudioTrack: "V tomhle souboru není žádná zvuková stopa."
@@ -38,6 +44,11 @@ enum JobError: Error, LocalizedError, Sendable, Equatable {
         case .cannotWrite: "Do téhle složky nejde ukládat."
         case .diskFull: "Na disku není dost místa."
         case .writeFailed: "Výsledek se nepodařilo uložit."
+        case .conversionFailed: "Soubor se nepodařilo převést. Možná je poškozený."
+        case .noText: "V tomhle PDF není žádný text (možná jde o sken)."
+        case .cannotExtract: "Archiv se nepodařilo rozbalit. Je poškozený nebo ve formátu, který systém neumí."
+        case .unsafeArchive: "Archiv obsahuje cesty mimo cílovou složku, proto ho nerozbaluju."
+        case .notAFile: "Tohle jde zabalit jen jako ZIP nebo TAR – GZ umí jen jednotlivé soubory."
         case .unknown: "Něco se nepovedlo."
         }
     }
@@ -46,6 +57,7 @@ enum JobError: Error, LocalizedError, Sendable, Equatable {
         switch self {
         case .toolFailed(let tool, let detail): "\(tool.executableName): \(detail)"
         case .writeFailed(let code): "write failed, errno \(code)"
+        case .conversionFailed(let tool, let detail): "\(tool): \(detail)"
         case .unknown(let detail), .cannotEncode(let detail), .encoderMissing(let detail): detail
         default: String(describing: self)
         }

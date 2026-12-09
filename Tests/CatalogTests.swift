@@ -71,9 +71,10 @@ struct OperationCatalogTests {
     }
 
     @Test func mixedSelectionOffersNothingWhenOneFileIsUnsupported() {
-        #expect(labels([.image(.png), .other]).isEmpty)
-        #expect(labels([.image(.png), .folder]).isEmpty)
-        #expect(labels([.other]).isEmpty)
+        // Nothing is shared between a picture and an unknown file – except packing them together.
+        #expect(labels([.image(.png), .other]) == ["ZIP", "TAR.GZ", "TAR"])
+        #expect(labels([.image(.png), .folder]) == ["ZIP", "TAR.GZ", "TAR"])
+        #expect(labels([.other]) == ["ZIP", "TAR.GZ", "TAR", "GZ"])
         #expect(labels([]).isEmpty)
     }
 
@@ -114,8 +115,10 @@ struct OperationCatalogTests {
     }
 
     @Test func convertPageIsSkippedForUnsupportedTypes() {
-        let pages = WheelCatalog.pages(forKinds: [.other], availability: everything)
+        let pages = WheelCatalog.pages(forKinds: [], availability: everything)
         #expect(pages.map(\.kind) == [.tools, .actions])
+        // Unknown files can at least be packed, so they keep the Převést page.
+        #expect(WheelCatalog.pages(forKinds: [.other], availability: everything).map(\.kind) == [.convert, .tools, .actions])
         let withImages = WheelCatalog.pages(forKinds: [.image(.heic)], availability: everything)
         #expect(withImages.map(\.kind) == [.convert, .tools, .actions])
     }

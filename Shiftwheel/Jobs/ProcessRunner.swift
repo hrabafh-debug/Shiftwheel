@@ -20,11 +20,11 @@ final class ManagedProcess: @unchecked Sendable {
     /// Parent's copy of the stdout pipe's write end; closed right after launch so the reader sees EOF.
     private let outputWriter: FileHandle?
 
-    init(executable: URL, arguments: [String], stderr: FileHandle?, stdout: Pipe? = nil) {
+    init(executable: URL, arguments: [String], stderr: FileHandle?, stdout: Pipe? = nil, stdoutFile: FileHandle? = nil) {
         process.executableURL = executable
         process.arguments = arguments
         process.standardInput = FileHandle.nullDevice
-        process.standardOutput = stdout ?? FileHandle.nullDevice
+        process.standardOutput = stdout ?? stdoutFile ?? FileHandle.nullDevice
         process.standardError = stderr ?? FileHandle.nullDevice
         outputWriter = stdout?.fileHandleForWriting
     }
@@ -92,13 +92,22 @@ enum ProcessRunner {
     /// Runs `executable` and waits for it. Cancelling the surrounding task terminates the process and throws
     /// `CancellationError`. stderr is captured (tail only). stdout is discarded unless `onOutputLine` is given:
     /// then every line is delivered to it (from a background task, in order) and all of it has been delivered
-    /// by the time this returns.
+    /// by the time this returns. With `outputFile` (an existing file) stdout is written there instead (truncated first).
     static func run(
         executable: URL,
         arguments: [String],
+        outputFile: URL? = nil,
         onOutputLine: (@Sendable (String) -> Void)? = nil
     ) async throws -> ProcessResult {
         try Task.checkCancellation()
+        let outputHandle = try outputFile.map { file -> FileHandle in
+            let handle = try FileHandle(forWritingTo: file)
+            try handle.truncate(atOffset: 0)
+            return handle
+        }
+        defer {
+            do { try outputHandle?.close() } catch { Log.jobs.debug("stdout file already closed") }
+        }
         let errorFile = FileManager.default.temporaryDirectory
             .appendingPathComponent("shiftwheel-\(UUID().uuidString).stderr")
         guard FileManager.default.createFile(atPath: errorFile.path(percentEncoded: false), contents: nil) else {
@@ -113,7 +122,9 @@ enum ProcessRunner {
         }
 
         let outputPipe = onOutputLine == nil ? nil : Pipe()
-        let managed = ManagedProcess(executable: executable, arguments: arguments, stderr: errorHandle, stdout: outputPipe)
+        let managed = ManagedProcess(
+            executable: executable, arguments: arguments, stderr: errorHandle, stdout: outputPipe, stdoutFile: outputHandle
+        )
         ProcessRegistry.shared.register(managed)
         defer { ProcessRegistry.shared.unregister(managed) }
 

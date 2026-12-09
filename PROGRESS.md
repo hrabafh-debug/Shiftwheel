@@ -150,9 +150,67 @@ Známá omezení:
 - WAV/AIFF/FLAC/MP3/OGG/OPUS výstup jde vždy přes ffmpeg (AVFoundation jen M4A).
 - Nastavení kvality, bitrate a limit GIF zatím není v UI. Ruční ověření živým gestem čeká na uživatele.
 
+## Fáze 5: PDF, dokumenty, tabulky, archivy ✅ (9. 12. 2026)
+
+Hotovo:
+- `FileKind` rozšířen o `.document(DocumentFormat)` (TXT, MD, HTML, RTF, RTFD, DOC, DOCX, ODT, EPUB, Pages; XLSX, XLS, ODS, CSV, TSV, Numbers;
+  PPTX, PPT, ODP, Keynote – rozhoduje přípona, protože DOCX/XLSX/EPUB mají UTType „zip“) a `.archive(ArchiveFormat)` (ZIP, TAR, TAR.GZ/TGZ,
+  TAR.BZ2, TAR.XZ, GZ, 7Z, RAR – podle celého názvu, kvůli `.tar.gz`). Balíčky RTFD/Pages/Keynote/Numbers se berou jako dokumenty.
+- **PDF** (vše nativně, bez nástrojů): PNG/JPG/WEBP/HEIC/TIFF/GIF/BMP/AVIF → **každá stránka** (`PDFPagesExport`): 1 stránka = `název.png` vedle
+  originálu, víc stránek = složka `název/` se soubory `název 01.png`, `název 02.png`… (průběh po stránkách, zrušení smaže rozdělanou složku);
+  ICO/ICNS zůstává první stránka. Nové **PDF → TXT** (`PDFEngine`, PDFKit; sken bez textové vrstvy → „V tomhle PDF není žádný text“).
+  Obrázky → PDF už bylo z fáze 3. PDF chráněné heslem → srozumitelná chyba.
+- **Dokumenty** (`DocumentPlan` = čistá funkce zdroj → cíl → pořadí enginů, `DocumentEngine` je provádí):
+  - *Nativně (vždy)*: TXT/RTF/RTFD/HTML/DOC/DOCX/ODT ↔ TXT/RTF/HTML/DOC/DOCX/ODT přes `/usr/bin/textutil` (bez blokování main threadu, jde
+    přes `ProcessRunner`, takže jde zrušit); vše → **PDF** vlastním TextKit zapisovačem (`PDFTextRenderer`: stránkování přes `NSLayoutManager`,
+    A4 + okraje 2,2 cm, u RTF/DOC/DOCX/ODT velikost papíru a okraje z dokumentu, text je vybratelný); **Markdown** → HTML/PDF/DOCX/RTF/ODT/TXT
+    vlastním rendererem (`MarkdownRenderer`: nadpisy, odstavce, tučné/kurzíva/přeškrtnuté, kód, citace, vnořené seznamy, tabulky, odkazy,
+    obrázky; HTML se escapuje, `javascript:` odkazy se zahodí); **CSV ↔ TSV** (`SeparatedValues`: RFC 4180, středníkové CSV z české Excelu se pozná samo).
+  - *pandoc (jen když už je nainstalovaný)*: → **MD** (z HTML/DOCX/ODT/RTF/EPUB), → **EPUB** (z MD/HTML/DOCX/ODT/RTF/TXT), EPUB → DOCX/HTML/TXT/RTF/ODT.
+  - *LibreOffice `soffice` (jen když už je nainstalovaný)*: **XLSX/XLS/ODS/CSV/TSV/Numbers → PDF/CSV/TSV/XLSX/ODS**, **PPTX/PPT/ODP/Keynote →
+    PDF/PNG/JPG/PPTX/ODP** (obrázky: LibreOffice → PDF ve scratch složce → stránky přes `PDFPagesExport`), Pages → PDF/DOCX (best effort),
+    a navíc DOC/DOCX/ODT/RTF → PDF má přednost LibreOffice (věrnější sazba), při jeho selhání se použije nativní zapisovač.
+  - HTML bez deklarovaného charsetu se čte jako UTF-8 (textutil jinak hádá Latin-1 a rozbije češtinu); rozbitý DOCX/DOC/ODT/RTF textutil
+    jinak „převede“ jako prostý text, proto se mu vynutí vstupní formát a jeho „Error reading“ se přeloží na „Tenhle soubor je poškozený“.
+- **Archivy** (`ArchiveEngine`, vše z macOS: `bsdtar` + `gzip`, nic se neinstaluje): vytvořit **ZIP, TAR.GZ, TAR, GZ** (GZ jen jeden soubor,
+  `zprava.txt` → `zprava.txt.gz`); jedna položka = jeden archiv pojmenovaný podle ní, výběr víc položek = jeden **„Archiv.zip“** (symlinky v
+  dočasné složce → nic se nekopíruje, stejně pojmenované soubory z různých složek se přečíslují); `--no-mac-metadata`, takže v ZIPu nejsou `._` soubory.
+  **Rozbalit** ZIP/TAR/TAR.GZ/BZ2/XZ/7Z/RAR (libarchive 3.7 umí číst i 7z a RAR; RAR s heslem ne) do složky vedle archivu (`foo.zip` → `foo/`,
+  kolize `foo 2/`); jediná kořenová složka v archivu se nezanořuje podruhé; před rozbalením se projdou záznamy a cesty s `..` nebo absolutní se
+  odmítnou („Archiv obsahuje cesty mimo cílovou složku“); heslo/poškozený archiv → česky; GZ jednoho souboru → `foo.txt`.
+  Balení se nabízí jen pro složky, ostatní/dokumentové soubory a pro výběr víc souborů (u samostatného obrázku/videa/PDF by ZIP jen zabíral dílek).
+- Výstup vždy vedle originálu přes `OutputNamer` (nikdy nepřepíše ani nesmaže originál), složky přes nové `claimFolder` (atomický `mkdir`,
+  `OutputFolderResolver` umí i přesměrování z read-only složky). `ProcessRunner.run` umí `outputFile:` (stdout do souboru – `gzip -c`).
+- `ExternalTool.soffice` přidán (hledá se v Homebrew cestách i v `/Applications/LibreOffice.app/Contents/MacOS` a `~/Applications/…`),
+  `brewInstallCommand` (`brew install --cask libreoffice`) se používá v chybách i v Nastavení → Nástroje.
+- Šedé dílky s nápovědou, když chybí nástroj: „Chybí pandoc – brew install pandoc“, „Chybí LibreOffice – brew install --cask libreoffice“;
+  při výběru víc souborů zešedne dílek, když chybí nástroj aspoň jednomu z nich. Akce bez nástroje selže **před** vytvořením výstupu.
+- Testy: 225 celkem zelených. Nové (`Tests/DocumentTests.swift`, `Tests/PDFAndArchiveTests.swift`): mapování přípon a `FileKind`, tabulka
+  tras zdroj → cíl, nabídky s/bez pandoc a LibreOffice, sestavení argumentů (textutil, pandoc, soffice, bsdtar), Markdown, CSV/TSV, názvy,
+  reálné převody na vygenerovaných fixturách v tmp (HTML/TXT/MD ↔ DOCX/DOC/ODT/RTF/HTML/TXT s češtinou, PDF s vybratelným textem a správnou
+  orientací, vícestránkový text → víc stránek PDF, PDF → obrázky/TXT, ZIP/TAR/TAR.GZ/GZ tam a zpět, diakritika v názvech, kolize názvů, `..` v tar
+  záznamu, poškozený archiv/dokument, prázdné 7z, zrušení). Sady pro pandoc a LibreOffice se přeskakují, když nejsou nainstalované.
+
+Co je omezené bez pandoc / LibreOffice (na tomhle Macu ani jedno není, takže jejich cesty jsou jen pokryté testy argumentů, ne spuštěné):
+- Bez **LibreOffice**: tabulky (XLSX/XLS/ODS/Numbers → cokoli kromě CSV ↔ TSV), prezentace (PPTX/PPT/ODP/Keynote → cokoli), Pages, CSV → XLSX/ODS/PDF
+  jsou šedé. DOC/DOCX/ODT/RTF → PDF funguje nativně, ale sazba je jednodušší (TextKit: žádné záhlaví/zápatí, složité tabulky a plovoucí obrázky
+  mohou vypadat jinak).
+- Bez **pandoc**: MD jako cíl a EPUB (vstup i výstup) jsou šedé. Markdown → HTML/PDF/DOCX/… funguje nativně.
+- Nikde nejsou: PDF → DOCX/PPTX/XLSX/MD/EPUB, Pages/Keynote/Numbers bez LibreOffice, titulky (SRT/VTT).
+
+Známá omezení:
+- DOCX/ODT → PDF/HTML přes textutil nepřenese vše (obrázky v RTF mezistupni, komentáře, sledované změny); textutil nezná Markdown ani EPUB.
+- CSV výstup z LibreOffice je jen první list a vždy UTF-8 s čárkou (TSV s tabulátorem).
+- ZIP/TAR/GZ nemají průběh (bsdtar ho nehlásí) – HUD ukazuje neurčitý průběh; zrušení ale funguje a smaže rozdělaný archiv.
+- Šifrované ZIPy se nerozbalí (`bsdtar` neumí všechny šifry) – hlásí „chráněný heslem“. 7z a RAR rozbalení bylo ověřeno jen na prázdném 7z
+  (na Macu není nástroj, který by je uměl vyrobit).
+- Nastavení DPI renderu PDF (teď 300) a kvality zatím není v UI (fáze 8). PDF → ICNS (stránka se roztáhne na 1024 px čtverec) v testu skončilo
+  `cannotEncode` – chování ImageEngine z fáze 3, nezkoumáno.
+
 ## Další kroky
 
 - Ruční ověření gesta a převodu (Finder, plocha, jiné aplikace; Shift před/po začátku tažení; Q/E/Esc; fullscreen Space;
   2. monitor) a doladění podle pocitu.
 - Ruční ověření převodu videa/audia (MOV→MP4, MKV→MP4, video→MP3, audio→M4A, zrušení z HUD, bez ffmpeg v PATH).
-- **Fáze 5+** viz `PROMPT.md` sekce 7 (PDF, dokumenty, tabulky, archivy, nástroje…).
+- Ruční ověření fáze 5 (PDF → obrázky/TXT, DOCX/MD → PDF, ZIP z Finderu → rozbalit, složka → ZIP, víc souborů → Archiv.zip, šedé dílky u XLSX/PPTX).
+- **Fáze 6+** viz `PROMPT.md` sekce 7 (nástroje: komprese, resize, metadata, PDF split/merge…).

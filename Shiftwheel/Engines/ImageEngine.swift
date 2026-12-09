@@ -35,6 +35,17 @@ enum ImageEngine {
     ) async throws {
         try Task.checkCancellation()
         let loaded = try load(input)
+        try await convert(loaded, to: format, destination: destination, options: options, tools: tools)
+    }
+
+    /// Writes an already loaded image (e.g. one rendered PDF page) in `format`.
+    static func convert(
+        _ loaded: LoadedImage,
+        to format: ImageFormat,
+        destination: URL,
+        options: Options = .init(),
+        tools: ToolLocator = ToolLocator()
+    ) async throws {
         try Task.checkCancellation()
         switch format {
         case .pdf:
@@ -67,7 +78,7 @@ enum ImageEngine {
         case .pdf: return try renderPDFFirstPage(url)
         case .svg: return try renderSVG(url)
         case .image, .rawImage: return try loadRaster(url)
-        case .video, .audio, .folder, .other: throw JobError.unsupportedInput
+        case .video, .audio, .document, .archive, .folder, .other: throw JobError.unsupportedInput
         }
     }
 
@@ -113,9 +124,22 @@ enum ImageEngine {
     }
 
     private static func renderPDFFirstPage(_ url: URL) throws -> LoadedImage {
+        try renderPDFPage(try openPDF(url), number: 1)
+    }
+
+    /// Opens a PDF for rendering; an encrypted one that needs a password is reported as such.
+    static func openPDF(_ url: URL) throws -> CGPDFDocument {
+        let path = url.path(percentEncoded: false)
+        guard FileManager.default.fileExists(atPath: path) else { throw JobError.inputMissing }
+        guard FileManager.default.isReadableFile(atPath: path) else { throw JobError.unreadable }
         guard let document = CGPDFDocument(url as CFURL) else { throw JobError.corrupt }
         if document.isEncrypted, !document.unlockWithPassword("") { throw JobError.passwordProtected }
-        guard let page = document.page(at: 1) else { throw JobError.corrupt }
+        return document
+    }
+
+    /// One PDF page (1-based) as a bitmap at 300 dpi on white, longest side capped at 8192 px.
+    static func renderPDFPage(_ document: CGPDFDocument, number: Int) throws -> LoadedImage {
+        guard let page = document.page(at: number) else { throw JobError.corrupt }
 
         var box = page.getBoxRect(.cropBox)
         if page.rotationAngle % 180 != 0 { box = CGRect(x: 0, y: 0, width: box.height, height: box.width) }

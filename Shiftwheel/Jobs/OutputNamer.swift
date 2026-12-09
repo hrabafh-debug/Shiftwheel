@@ -42,18 +42,21 @@ enum OutputNamer {
 
     /// Atomically creates the (empty) output file with `O_EXCL`, so two parallel jobs can never pick the same name.
     /// The caller writes into it and either `complete`s or `discard`s it in `PartialOutputs`.
-    static func claim(for input: URL, extension ext: String, in folder: URL? = nil) throws -> URL {
+    /// With `isDirectory` an empty folder is created instead (`mkdir` is just as atomic).
+    static func claim(for input: URL, extension ext: String, in folder: URL? = nil, isDirectory: Bool = false) throws -> URL {
         let directory = folder ?? input.deletingLastPathComponent()
         let stem = input.deletingPathExtension().lastPathComponent
         for attempt in 1...maxAttempts {
             let candidate = directory.appendingPathComponent(
                 candidateName(stem: stem, extension: ext, attempt: attempt), isDirectory: false
             )
-            let descriptor = candidate.path(percentEncoded: false).withCString {
-                open($0, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o644)
+            let created: Bool = candidate.path(percentEncoded: false).withCString { path in
+                if isDirectory { return mkdir(path, 0o755) == 0 }
+                let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o644)
+                if descriptor >= 0 { close(descriptor) }
+                return descriptor >= 0
             }
-            if descriptor >= 0 {
-                close(descriptor)
+            if created {
                 PartialOutputs.shared.add(candidate)
                 return candidate
             }

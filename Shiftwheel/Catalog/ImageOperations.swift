@@ -28,6 +28,9 @@ struct ConvertImageOperation: Operation {
     func perform(inputs: [URL], context: JobContext) async throws -> [URL] {
         guard let input = inputs.first else { return [] }
         try await ICloud.ensureAvailable(input)
+        if FileKind(url: input) == .pdf, PDFPagesExport.supports(format) {
+            return try await PDFPagesExport.run(pdf: input, naming: input, format: format, context: context)
+        }
         let destination = try await context.claimOutput(for: input, extension: format.fileExtension)
         do {
             try await ImageEngine.convert(
@@ -56,7 +59,7 @@ struct CombineImagesToPDFOperation: Operation {
         let combinable = kinds.allSatisfy { kind in
             switch kind {
             case .image, .rawImage, .svg: true
-            case .pdf, .video, .audio, .folder, .other: false
+            case .pdf, .video, .audio, .document, .archive, .folder, .other: false
             }
         }
         return kinds.count >= 2 && combinable ? .enabled : .unavailable
