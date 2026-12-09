@@ -249,22 +249,40 @@ enum ImageEngine {
     }
 
     /// Page size = pixels at the image's DPI (at least 36), longest side capped at A2.
+    /// A4 in PostScript points.
+    static let a4PageSize = CGSize(width: 595.276, height: 841.89)
+    /// Page margin around the image (0.5 in).
+    static let pdfPageMargin = 36.0
+
+    /// Where an image goes on an A4 page: portrait or landscape to match the image, fitted inside the margins
+    /// (aspect ratio kept, scaled up or down) and centred.
+    static func pdfPlacement(forImageSize size: CGSize) -> (page: CGRect, image: CGRect) {
+        let landscape = size.width > size.height
+        let page = CGRect(
+            x: 0, y: 0,
+            width: landscape ? a4PageSize.height : a4PageSize.width,
+            height: landscape ? a4PageSize.width : a4PageSize.height
+        )
+        let area = page.insetBy(dx: pdfPageMargin, dy: pdfPageMargin)
+        guard size.width > 0, size.height > 0 else { return (page, area) }
+        let scale = min(area.width / size.width, area.height / size.height)
+        let fitted = CGSize(width: size.width * scale, height: size.height * scale)
+        let origin = CGPoint(x: area.midX - fitted.width / 2, y: area.midY - fitted.height / 2)
+        return (page, CGRect(origin: origin, size: fitted))
+    }
+
+    /// One A4 page per image, the image fitted inside the margins on white.
     private static func writePDF(_ pages: [LoadedImage], to url: URL) throws {
         guard let context = CGContext(url as CFURL, mediaBox: nil, nil) else { throw JobError.cannotEncode("PDF") }
         for page in pages {
             try Task.checkCancellation()
-            let dpi = max(page.dpi, 36)
-            var width = Double(page.image.width) * 72 / dpi
-            var height = Double(page.image.height) * 72 / dpi
-            let limit = 1684.0
-            if max(width, height) > limit {
-                let factor = limit / max(width, height)
-                width *= factor
-                height *= factor
-            }
-            var box = CGRect(x: 0, y: 0, width: width, height: height)
+            let placement = pdfPlacement(forImageSize: CGSize(width: page.image.width, height: page.image.height))
+            var box = placement.page
             context.beginPage(mediaBox: &box)
-            context.draw(page.image, in: box)
+            context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+            context.fill(box)
+            context.interpolationQuality = .high
+            context.draw(page.image, in: placement.image)
             context.endPage()
         }
         context.closePDF()

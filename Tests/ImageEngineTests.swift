@@ -151,7 +151,30 @@ struct ImageEngineTests {
         ]
         let output = folder.appendingPathComponent("all.pdf")
         try ImageEngine.combineToPDF(inputs, destination: output)
-        #expect(PDFDocument(url: output)?.pageCount == 3)
+        let document = try #require(PDFDocument(url: output))
+        #expect(document.pageCount == 3)
+        // Every page is A4, portrait or landscape to follow the image.
+        for index in 0..<document.pageCount {
+            let bounds = try #require(document.page(at: index)?.bounds(for: .mediaBox))
+            let sides = [bounds.width, bounds.height].sorted()
+            #expect(abs(sides[0] - 595.276) < 0.5 && abs(sides[1] - 841.89) < 0.5)
+        }
+    }
+
+    @Test func pdfPlacementFitsImageOnA4WithMargins() {
+        let wide = ImageEngine.pdfPlacement(forImageSize: CGSize(width: 640, height: 420))
+        #expect(wide.page.width > wide.page.height)  // landscape A4
+        #expect(abs(wide.page.width - 841.89) < 0.01)
+        #expect(wide.page.insetBy(dx: 35.9, dy: 35.9).contains(wide.image))
+        #expect(abs(wide.image.width / wide.image.height - 640.0 / 420.0) < 0.001)
+        #expect(abs(wide.image.midX - wide.page.midX) < 0.01 && abs(wide.image.midY - wide.page.midY) < 0.01)
+
+        let tall = ImageEngine.pdfPlacement(forImageSize: CGSize(width: 1000, height: 3000))
+        #expect(tall.page.height > tall.page.width)  // portrait A4
+        #expect(abs(tall.image.height - (841.89 - 72)) < 0.01)  // height is the limiting side
+
+        let tiny = ImageEngine.pdfPlacement(forImageSize: CGSize(width: 10, height: 10))
+        #expect(abs(tiny.image.width - (595.276 - 72)) < 0.01)  // small images are scaled up to fit
     }
 
     @Test(arguments: [ImageFormat.ico, .icns])
