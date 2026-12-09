@@ -7,5 +7,5 @@
 - Pravidla: Swift 6 strict concurrency bez varování, žádné `!` force unwrap / `try!`, žádné prázdné `catch`,
   nic neblokuje main thread. Logy přes `Log.*` (`os.Logger`).
 - Geometrie kolečka: `WheelLayout` – dílek 0 nahoře, indexy po směru hodin, y dolů. Vizuální tokeny v `Design/Theme.swift`.
-- Po každé fázi: build bez varování, testy zelené, aktualizovat `PROGRESS.md`, commit.
+- Po každé fázi: build bez varování, testy zelené, aktualizovat `PROGRESS.md`, commit a `git push` (veřejné repo github.com/hrabafh-debug/Shiftwheel, větev main).
 - Podpis: identita „Shiftwheel Local Signing“ (Makefile ji najde sám) → Zpřístupnění vydrží rebuild. Bez ní ad-hoc (viz PROGRESS.md).
