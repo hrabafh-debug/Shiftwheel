@@ -1,0 +1,321 @@
+import AppKit
+import CoreGraphics
+import ImageIO
+
+/// Image conversion on ImageIO / CoreGraphics; WebP goes through `cwebp`.
+/// Input may be any raster image ImageIO reads, RAW, SVG and PDF (first page). Pixels are rotated according to
+/// EXIF orientation on load (and the orientation tag reset), colour profiles travel with the image.
+enum ImageEngine {
+    struct Options: Sendable, Equatable {
+        var jpegQuality = 0.85
+        var heicQuality = 0.8
+        var avifQuality = 0.7
+        var webpQuality = 85
+    }
+
+    struct LoadedImage {
+        let image: CGImage
+        let metadata: [CFString: Any]
+        let dpi: Double
+    }
+
+    private static let pdfRenderDPI = 300.0
+    private static let svgMinSide = 2048.0
+    private static let maxRenderSide = 8192.0
+    private static let icnsSizes = [16, 32, 64, 128, 256, 512, 1024]
+
+    // MARK: - Public API
+
+    static func convert(
+        _ input: URL,
+        to format: ImageFormat,
+        destination: URL,
+        options: Options = .init(),
+        tools: ToolLocator = ToolLocator()
+    ) async throws {
+        try Task.checkCancellation()
+        let loaded = try load(input)
+        try Task.checkCancellation()
+        switch format {
+        case .pdf:
+            try writePDF([loaded], to: destination)
+        case .webp:
+            try await writeWebP(loaded, to: destination, quality: options.webpQuality, tools: tools)
+        default:
+            try write(try prepared(loaded.image, for: format), as: format, metadata: loaded.metadata,
+                      to: destination, options: options)
+        }
+    }
+
+    /// One PDF page per image, in the given order.
+    static func combineToPDF(_ inputs: [URL], destination: URL, progress: @Sendable (Double) -> Void = { _ in }) throws {
+        var pages: [LoadedImage] = []
+        for (index, input) in inputs.enumerated() {
+            try Task.checkCancellation()
+            pages.append(try load(input))
+            progress(Double(index + 1) / Double(inputs.count + 1))
+        }
+        try writePDF(pages, to: destination)
+        progress(1)
+    }
+
+    static func load(_ url: URL) throws -> LoadedImage {
+        let path = url.path(percentEncoded: false)
+        guard FileManager.default.fileExists(atPath: path) else { throw JobError.inputMissing }
+        guard FileManager.default.isReadableFile(atPath: path) else { throw JobError.unreadable }
+        switch FileKind(url: url) {
+        case .pdf: return try renderPDFFirstPage(url)
+        case .svg: return try renderSVG(url)
+        case .image, .rawImage: return try loadRaster(url)
+        case .folder, .other: throw JobError.unsupportedInput
+        }
+    }
+
+    // MARK: - Reading
+
+    private static func loadRaster(_ url: URL) throws -> LoadedImage {
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions),
+              CGImageSourceGetCount(source) > 0 else { throw JobError.corrupt }
+
+        let index = bestFrameIndex(in: source)
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any] ?? [:]
+        let width = properties[kCGImagePropertyPixelWidth] as? Int ?? 0
+        let height = properties[kCGImagePropertyPixelHeight] as? Int ?? 0
+
+        // The thumbnail API with a max size of the full image applies the EXIF orientation without downscaling.
+        let thumbnailOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(width, height, 1) ,
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, thumbnailOptions as CFDictionary) else {
+            throw JobError.corrupt
+        }
+        let dpi = properties[kCGImagePropertyDPIWidth] as? Double ?? 72
+        return LoadedImage(image: image, metadata: properties, dpi: dpi)
+    }
+
+    /// ICO / ICNS hold several sizes – take the largest. Everything else (also animated GIF) uses the first frame.
+    private static func bestFrameIndex(in source: CGImageSource) -> Int {
+        let count = CGImageSourceGetCount(source)
+        guard count > 1, let type = CGImageSourceGetType(source) as String?,
+              type == "com.microsoft.ico" || type == "com.apple.icns" else { return 0 }
+        var best = (index: 0, pixels: 0)
+        for index in 0..<count {
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
+            let pixels = (properties?[kCGImagePropertyPixelWidth] as? Int ?? 0)
+                * (properties?[kCGImagePropertyPixelHeight] as? Int ?? 0)
+            if pixels > best.pixels { best = (index, pixels) }
+        }
+        return best.index
+    }
+
+    private static func renderPDFFirstPage(_ url: URL) throws -> LoadedImage {
+        guard let document = CGPDFDocument(url as CFURL) else { throw JobError.corrupt }
+        if document.isEncrypted, !document.unlockWithPassword("") { throw JobError.passwordProtected }
+        guard let page = document.page(at: 1) else { throw JobError.corrupt }
+
+        var box = page.getBoxRect(.cropBox)
+        if page.rotationAngle % 180 != 0 { box = CGRect(x: 0, y: 0, width: box.height, height: box.width) }
+        guard box.width > 0, box.height > 0 else { throw JobError.corrupt }
+        let scale = min(pdfRenderDPI / 72, maxRenderSide / max(box.width, box.height))
+        let size = CGSize(width: (box.width * scale).rounded(.up), height: (box.height * scale).rounded(.up))
+
+        guard let context = makeContext(width: Int(size.width), height: Int(size.height), space: nil, alpha: .premultipliedLast) else {
+            throw JobError.cannotEncode("bitmap")
+        }
+        let canvas = CGRect(origin: .zero, size: size)
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(canvas)
+        // getDrawingTransform never scales a page up, so scale to the render size first and let it handle rotation.
+        context.scaleBy(x: size.width / box.width, y: size.height / box.height)
+        context.concatenate(page.getDrawingTransform(.cropBox, rect: CGRect(origin: .zero, size: box.size), rotate: 0, preserveAspectRatio: true))
+        context.drawPDFPage(page)
+        guard let image = context.makeImage() else { throw JobError.corrupt }
+        return LoadedImage(image: image, metadata: [:], dpi: pdfRenderDPI)
+    }
+
+    private static func renderSVG(_ url: URL) throws -> LoadedImage {
+        guard let nsImage = NSImage(contentsOf: url), nsImage.size.width > 0, nsImage.size.height > 0 else {
+            throw JobError.corrupt
+        }
+        let longest = max(nsImage.size.width, nsImage.size.height)
+        let scale = min(max(longest, svgMinSide), maxRenderSide) / longest
+        let width = max(Int((nsImage.size.width * scale).rounded()), 1)
+        let height = max(Int((nsImage.size.height * scale).rounded()), 1)
+        guard let context = makeContext(width: width, height: height, space: nil, alpha: .premultipliedLast) else {
+            throw JobError.cannotEncode("bitmap")
+        }
+        let graphics = NSGraphicsContext(cgContext: context, flipped: false)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = graphics
+        nsImage.draw(in: CGRect(x: 0, y: 0, width: width, height: height), from: .zero, operation: .sourceOver, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+        guard let image = context.makeImage() else { throw JobError.corrupt }
+        return LoadedImage(image: image, metadata: [:], dpi: 72)
+    }
+
+    // MARK: - Writing
+
+    private static func write(
+        _ image: CGImage,
+        as format: ImageFormat,
+        metadata: [CFString: Any],
+        to url: URL,
+        options: Options
+    ) throws {
+        guard let type = format.utType?.identifier,
+              let destination = CGImageDestinationCreateWithURL(url as CFURL, type as CFString, 1, nil) else {
+            throw JobError.cannotEncode(format.label)
+        }
+        var properties: [CFString: Any] = format.carriesMetadata ? normalizedMetadata(metadata) : [:]
+        switch format {
+        case .jpeg: properties[kCGImageDestinationLossyCompressionQuality] = options.jpegQuality
+        case .heic: properties[kCGImageDestinationLossyCompressionQuality] = options.heicQuality
+        case .avif: properties[kCGImageDestinationLossyCompressionQuality] = options.avifQuality
+        default: break
+        }
+        CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else {
+            Log.engine.error("ImageIO could not finalize \(format.label, privacy: .public)")
+            throw isLowOnSpace(near: url) ? JobError.diskFull : JobError.cannotEncode(format.label)
+        }
+    }
+
+    /// EXIF / TIFF / GPS / IPTC survive the conversion; the orientation is reset because the pixels are already upright.
+    private static func normalizedMetadata(_ properties: [CFString: Any]) -> [CFString: Any] {
+        var result: [CFString: Any] = [:]
+        for key in [kCGImagePropertyExifDictionary, kCGImagePropertyTIFFDictionary,
+                    kCGImagePropertyGPSDictionary, kCGImagePropertyIPTCDictionary] {
+            if let dictionary = properties[key] { result[key] = dictionary }
+        }
+        result[kCGImagePropertyOrientation] = 1
+        if var tiff = result[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
+            tiff[kCGImagePropertyTIFFOrientation] = 1
+            result[kCGImagePropertyTIFFDictionary] = tiff
+        }
+        return result
+    }
+
+    private static func writeWebP(_ loaded: LoadedImage, to destination: URL, quality: Int, tools: ToolLocator) async throws {
+        guard let cwebp = tools.locate(.cwebp) else { throw JobError.toolMissing(.cwebp) }
+        let workDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("shiftwheel-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: workDirectory, withIntermediateDirectories: true)
+        defer {
+            do { try FileManager.default.removeItem(at: workDirectory) } catch {
+                Log.engine.error("Could not remove temp dir: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        // cwebp only reads PNG/JPEG/TIFF, so every input goes through a lossless PNG that keeps alpha and ICC profile.
+        let intermediate = workDirectory.appendingPathComponent("input.png")
+        try write(loaded.image, as: .png, metadata: loaded.metadata, to: intermediate, options: .init())
+        try Task.checkCancellation()
+
+        let result = try await ProcessRunner.run(
+            executable: cwebp,
+            arguments: ["-quiet", "-mt", "-q", String(min(max(quality, 0), 100)), "-metadata", "all",
+                        intermediate.path(percentEncoded: false), "-o", destination.path(percentEncoded: false)]
+        )
+        guard result.status == 0 else {
+            throw isLowOnSpace(near: destination) ? JobError.diskFull : JobError.toolFailed(.cwebp, detail: result.stderrTail)
+        }
+    }
+
+    /// Page size = pixels at the image's DPI (at least 36), longest side capped at A2.
+    private static func writePDF(_ pages: [LoadedImage], to url: URL) throws {
+        guard let context = CGContext(url as CFURL, mediaBox: nil, nil) else { throw JobError.cannotEncode("PDF") }
+        for page in pages {
+            try Task.checkCancellation()
+            let dpi = max(page.dpi, 36)
+            var width = Double(page.image.width) * 72 / dpi
+            var height = Double(page.image.height) * 72 / dpi
+            let limit = 1684.0
+            if max(width, height) > limit {
+                let factor = limit / max(width, height)
+                width *= factor
+                height *= factor
+            }
+            var box = CGRect(x: 0, y: 0, width: width, height: height)
+            context.beginPage(mediaBox: &box)
+            context.draw(page.image, in: box)
+            context.endPage()
+        }
+        context.closePDF()
+    }
+
+    // MARK: - Pixel preparation
+
+    /// JPEG / BMP have no alpha → white background; ICO is capped at 256 px and ICNS padded to a standard square size.
+    private static func prepared(_ image: CGImage, for format: ImageFormat) throws -> CGImage {
+        var result = image
+        if !format.supportsAlpha, hasAlpha(result) {
+            result = try flattenedOnWhite(result)
+        }
+        switch format {
+        case .ico: return try fitted(result, side: min(max(result.width, result.height), 256))
+        case .icns:
+            let longest = max(result.width, result.height)
+            return try fitted(result, side: icnsSizes.first { $0 >= longest } ?? 1024)
+        default: return result
+        }
+    }
+
+    private static func hasAlpha(_ image: CGImage) -> Bool {
+        switch image.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: false
+        default: true
+        }
+    }
+
+    private static func flattenedOnWhite(_ image: CGImage) throws -> CGImage {
+        let canvas = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        guard let context = makeContext(width: image.width, height: image.height, space: image.colorSpace, alpha: .noneSkipLast) else {
+            throw JobError.cannotEncode("JPG")
+        }
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(canvas)
+        context.draw(image, in: canvas)
+        guard let result = context.makeImage() else { throw JobError.cannotEncode("JPG") }
+        return result
+    }
+
+    /// Scales down to fit (never up) and centres on a transparent `side`×`side` square.
+    private static func fitted(_ image: CGImage, side: Int) throws -> CGImage {
+        let longest = Double(max(image.width, image.height))
+        let scale = min(1, Double(side) / longest)
+        let width = Double(image.width) * scale
+        let height = Double(image.height) * scale
+        guard let context = makeContext(width: side, height: side, space: image.colorSpace, alpha: .premultipliedLast) else {
+            throw JobError.cannotEncode("ikonu")
+        }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: (Double(side) - width) / 2, y: (Double(side) - height) / 2, width: width, height: height))
+        guard let result = context.makeImage() else { throw JobError.cannotEncode("ikonu") }
+        return result
+    }
+
+    /// 8-bit RGB context in the given colour space (sRGB when it is missing or unsuitable for bitmaps).
+    private static func makeContext(width: Int, height: Int, space: CGColorSpace?, alpha: CGImageAlphaInfo) -> CGContext? {
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB)
+        let candidates = [space.flatMap { $0.model == .rgb ? $0 : nil }, srgb].compactMap { $0 }
+        for candidate in candidates {
+            if let context = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: candidate, bitmapInfo: alpha.rawValue
+            ) {
+                return context
+            }
+        }
+        return nil
+    }
+
+    private static func isLowOnSpace(near url: URL) -> Bool {
+        let folder = url.deletingLastPathComponent()
+        guard let values = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityKey]),
+              let free = values.volumeAvailableCapacity else { return false }
+        return free < 10_000_000
+    }
+}

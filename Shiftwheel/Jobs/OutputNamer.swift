@@ -1,0 +1,109 @@
+import Foundation
+import os
+
+/// Chooses names for converted files: next to the original, `foto.png` → `foto.webp`, on collision
+/// `foto 2.webp`, `foto 3.webp`… Never overwrites or removes anything that exists.
+enum OutputNamer {
+    /// File name limit of APFS/HFS+ in UTF-8 bytes.
+    static let maxNameBytes = 255
+    private static let maxAttempts = 10_000
+
+    /// `attempt` 1 is the plain name, 2 gives „name 2“, and so on. The stem is shortened to keep the name legal.
+    static func candidateName(stem: String, extension ext: String, attempt: Int) -> String {
+        let suffix = attempt <= 1 ? "" : " \(attempt)"
+        let dotExtension = ext.isEmpty ? "" : "." + ext.lowercased()
+        let budget = max(maxNameBytes - dotExtension.utf8.count - suffix.utf8.count, 1)
+        var shortened = stem
+        while shortened.utf8.count > budget, !shortened.isEmpty {
+            shortened.removeLast()
+        }
+        return shortened + suffix + dotExtension
+    }
+
+    /// First free name according to `exists` (pure; used by tests and as a preview).
+    static func destination(
+        for input: URL,
+        extension ext: String,
+        in folder: URL? = nil,
+        exists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }
+    ) -> URL {
+        let directory = folder ?? input.deletingLastPathComponent()
+        let stem = input.deletingPathExtension().lastPathComponent
+        for attempt in 1...maxAttempts {
+            let candidate = directory.appendingPathComponent(
+                candidateName(stem: stem, extension: ext, attempt: attempt), isDirectory: false
+            )
+            if !exists(candidate) { return candidate }
+        }
+        return directory.appendingPathComponent(
+            candidateName(stem: stem + " " + UUID().uuidString.prefix(8), extension: ext, attempt: 1), isDirectory: false
+        )
+    }
+
+    /// Atomically creates the (empty) output file with `O_EXCL`, so two parallel jobs can never pick the same name.
+    /// The caller writes into it and either `complete`s or `discard`s it in `PartialOutputs`.
+    static func claim(for input: URL, extension ext: String, in folder: URL? = nil) throws -> URL {
+        let directory = folder ?? input.deletingLastPathComponent()
+        let stem = input.deletingPathExtension().lastPathComponent
+        for attempt in 1...maxAttempts {
+            let candidate = directory.appendingPathComponent(
+                candidateName(stem: stem, extension: ext, attempt: attempt), isDirectory: false
+            )
+            let descriptor = candidate.path(percentEncoded: false).withCString {
+                open($0, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o644)
+            }
+            if descriptor >= 0 {
+                close(descriptor)
+                PartialOutputs.shared.add(candidate)
+                return candidate
+            }
+            switch errno {
+            case EEXIST: continue
+            case EACCES, EPERM, EROFS, ENOENT, ENOTDIR: throw JobError.cannotWrite
+            case ENOSPC, EDQUOT: throw JobError.diskFull
+            case let code: throw JobError.writeFailed(code: code)
+            }
+        }
+        throw JobError.cannotWrite
+    }
+}
+
+/// Output files that were claimed but not finished yet. Removed when a job fails and when the app quits,
+/// so no empty or truncated file is left behind. Only ever contains files this app created itself.
+final class PartialOutputs: Sendable {
+    static let shared = PartialOutputs()
+
+    private let urls = OSAllocatedUnfairLock(initialState: Set<URL>())
+
+    func add(_ url: URL) {
+        urls.withLock { _ = $0.insert(url) }
+    }
+
+    /// The output is complete – keep it.
+    func complete(_ url: URL) {
+        urls.withLock { _ = $0.remove(url) }
+    }
+
+    /// The job failed or was cancelled – delete what it had created.
+    func discard(_ url: URL) {
+        let wasPartial = urls.withLock { $0.remove(url) != nil }
+        guard wasPartial else { return }
+        Self.remove(url)
+    }
+
+    func discardAll() {
+        let pending = urls.withLock { current -> Set<URL> in
+            defer { current.removeAll() }
+            return current
+        }
+        pending.forEach(Self.remove)
+    }
+
+    private static func remove(_ url: URL) {
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch {
+            Log.jobs.error("Could not remove partial output: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+}

@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let toolLocator = ToolLocatorModel()
     private let onboarding = OnboardingWindowController()
     private var wheelController: WheelController?
+    private var jobCenter: JobCenter?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppSettings.registerDefaults()
@@ -13,7 +14,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         guard !Self.isRunningTests else { return }
 
-        let controller = WheelController(permission: permission)
+        let jobCenter = JobCenter()
+        jobCenter.configureNotifications()
+        self.jobCenter = jobCenter
+        let controller = WheelController(permission: permission, jobCenter: jobCenter)
         controller.start()
         wheelController = controller
 
@@ -21,6 +25,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !completed || !permission.isTrusted {
             showOnboarding()
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        jobCenter?.shutdown()
     }
 
     func showOnboarding() {

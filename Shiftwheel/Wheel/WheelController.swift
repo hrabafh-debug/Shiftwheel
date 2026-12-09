@@ -6,6 +6,7 @@ import SwiftUI
 @MainActor
 final class WheelController {
     private let permission: AccessibilityPermission
+    private let jobCenter: JobCenter
     private let dragMonitor = DragMonitor()
     private let keyMonitor = KeyMonitor()
     private let model = WheelModel(pages: WheelCatalog.placeholderPages)
@@ -24,8 +25,9 @@ final class WheelController {
     private static let closeDuration: Duration = .milliseconds(110)
     private static let dropGracePeriod: Duration = .milliseconds(400)
 
-    init(permission: AccessibilityPermission) {
+    init(permission: AccessibilityPermission, jobCenter: JobCenter) {
         self.permission = permission
+        self.jobCenter = jobCenter
         pager = WheelPager(pageCount: model.pages.count)
     }
 
@@ -113,16 +115,20 @@ final class WheelController {
         let scale = Self.wheelScale
         let defaults = UserDefaults.standard
         let setting = defaults.string(forKey: SettingsKey.openingPage.rawValue).flatMap(OpeningPage.init) ?? .convert
-        let lastUsed = defaults.object(forKey: SettingsKey.lastUsedPage.rawValue) as? Int
+        // „Převést“ is left out when nothing can be converted, so the stored page is resolved by kind, not by index.
+        let pages = WheelCatalog.pages(for: urls, availability: .current())
+        let lastUsedKind = (defaults.object(forKey: SettingsKey.lastUsedPage.rawValue) as? Int).flatMap(PageKind.init(rawValue:))
+        let lastUsed = lastUsedKind.flatMap { kind in pages.firstIndex { $0.kind == kind } }
         pager = WheelPager(
-            pageCount: model.pages.count,
-            index: WheelPager.openingIndex(for: setting, lastUsed: lastUsed, pageCount: model.pages.count)
+            pageCount: pages.count,
+            index: WheelPager.openingIndex(for: setting, lastUsed: lastUsed, pageCount: pages.count)
         )
 
         var instant = Transaction()
         instant.disablesAnimations = true
         withTransaction(instant) {
             model.scale = scale
+            model.pages = pages
             model.pageDirection = 1
             model.pageIndex = pager.index
             model.highlightedIndex = nil
@@ -190,6 +196,16 @@ final class WheelController {
             }
             Log.wheel.info("Copy path for \(urls.count) item(s): \(copied)")
             return copied
+        case .run(let operation):
+            jobCenter.submit(operation, urls: urls)
+            Haptics.perform(.levelChange)
+            return true
+        case .more(let offers):
+            // The menu is modal – show it after the drop callback has returned.
+            Task { @MainActor [jobCenter] in
+                OverflowMenu.present(offers) { operation in jobCenter.submit(operation, urls: urls) }
+            }
+            return true
         case .placeholder:
             // Rejecting the drop makes the file icon slide back – nothing happened yet.
             Log.wheel.info("Action \(segment.item.label, privacy: .public) is not implemented yet")
@@ -219,7 +235,8 @@ extension WheelController: WheelDropDelegate {
                 Haptics.perform(.alignment)
             }
         }
-        return index != nil
+        // A greyed-out petal shows its hint but does not accept the drop.
+        return index.map { model.currentPage.segments.indices.contains($0) && model.currentPage.segments[$0].isEnabled } ?? false
     }
 
     func wheelDragExited() {
@@ -234,8 +251,10 @@ extension WheelController: WheelDropDelegate {
         defer { close(reason: "drop") }
         guard let index = segmentIndex(at: point, pageIndex: pager.index),
               model.currentPage.segments.indices.contains(index) else { return false }
-        UserDefaults.standard.set(pager.index, forKey: SettingsKey.lastUsedPage.rawValue)
-        return run(model.currentPage.segments[index], urls: urls.isEmpty ? openURLs : urls)
+        let segment = model.currentPage.segments[index]
+        guard segment.isEnabled else { return false }
+        UserDefaults.standard.set(model.currentPage.kind.rawValue, forKey: SettingsKey.lastUsedPage.rawValue)
+        return run(segment, urls: urls.isEmpty ? openURLs : urls)
     }
 
     func wheelDragEnded() {

@@ -4,11 +4,14 @@ struct WheelDisplayItem: Identifiable, Hashable, Sendable {
     let id: String
     let label: String
     let symbol: String?
+    /// False for a greyed-out petal (e.g. a missing external tool): it cannot be dropped on.
+    let isEnabled: Bool
 
-    init(_ label: String, symbol: String? = nil, id: String? = nil) {
+    init(_ label: String, symbol: String? = nil, id: String? = nil, isEnabled: Bool = true) {
         self.id = id ?? label
         self.label = label
         self.symbol = symbol
+        self.isEnabled = isEnabled
     }
 }
 
@@ -66,7 +69,7 @@ struct WheelDiscView: View {
 
     private func segment(_ item: WheelDisplayItem, index: Int, layout: WheelLayout) -> some View {
         let range = layout.degreesRange(of: index)
-        let isHighlighted = index == highlightedIndex
+        let isHighlighted = index == highlightedIndex && item.isEnabled
         let isShown = isRevealed || reduceMotion
         let shape = WheelSegmentShape(
             startDegrees: range.lowerBound,
@@ -94,7 +97,7 @@ struct WheelDiscView: View {
                     .minimumScaleFactor(0.7)
                     .frame(maxWidth: 56 * scale)
             }
-            .foregroundStyle(isHighlighted ? Color.white : Color.white.opacity(0.86))
+            .foregroundStyle(isHighlighted ? Color.white : Color.white.opacity(item.isEnabled ? 0.86 : 0.32))
             .offset(x: offset.dx, y: offset.dy)
         }
         .scaleEffect(isHighlighted && !reduceMotion ? 1.045 : 1)
@@ -105,6 +108,7 @@ struct WheelDiscView: View {
         .accessibilityElement()
         .accessibilityLabel(item.label)
         .accessibilityAddTraits(isHighlighted ? .isSelected : [])
+        .accessibilityHint(item.isEnabled ? "" : "Nedostupné")
     }
 
     private func revealAnimation(index: Int) -> Animation {

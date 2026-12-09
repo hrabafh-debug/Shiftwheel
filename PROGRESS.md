@@ -63,8 +63,45 @@ Ověření ručně:
   Postup: Nastavení systému → Soukromí → Zpřístupnění → Shiftwheel odebrat (−) a znovu přidat, pak `make run`.
   Logy: `log stream --predicate 'subsystem == "app.shiftwheel"' --level debug`.
 
+## Fáze 3: Převod obrázků + infrastruktura úloh ✅ (9. 12. 2026)
+
+Hotovo:
+- `Catalog/`: `FileKind` (UTType; RAW, SVG a PDF jako vstup obrázků, složka/balíček/ostatní), protokol `Operation`
+  (`offer(for:availability:)` → nabídnout / šedě s nápovědou / skrýt, `perform`), `OperationCatalog` (pořadí, průnik
+  nabídky pro více souborů, rozdělení na max. 8 dílků – 7 + „DALŠÍ…“ jen když se něco nevejde), `ConvertImageOperation`,
+  `CombineImagesToPDFOperation` („→ jedno PDF“, od 2 obrázků). Pozor: protokol `Operation` stíní `Foundation.Operation`;
+  v testech psát `Shiftwheel.Operation`.
+- `WheelCatalog.pages(for:availability:)`: stránka Převést se při nepodporovaném typu úplně vynechá (Nástroje + Akce zůstanou),
+  `lastUsedPage` se teď ukládá jako `PageKind` (ne index), protože se indexy stránek mění. Šedý dílek: `WheelDisplayItem.isEnabled`,
+  nápověda ve středu, drop se nepřijme. „DALŠÍ…“ otevře po dropu `NSMenu` u kurzoru (`OverflowMenu`).
+- `Engines/ImageEngine` (ImageIO/CoreGraphics): JPG, PNG, HEIC, TIFF, BMP, GIF, AVIF (jen když to ImageIO na tomhle Macu umí – jinak
+  skryto), ICNS, ICO (≤256 px, čtvercové plátno), PDF (stránka = pixely při DPI obrázku, max A2), WebP přes `cwebp`
+  (mezikrok lossless PNG, chybí-li cwebp → šedý dílek „Chybí cwebp – brew install webp“). Vstup: RAW (ImageIO), SVG (`NSImage`,
+  min. 2048 px), PDF 1. strana (300 dpi, bílé pozadí). Orientace EXIF se promítne do pixelů (tag → 1), barevný profil i EXIF/GPS/IPTC
+  se zachovají, průhlednost se pro JPG/BMP vyplní bílou. Kvalita: JPEG 0,85, HEIC 0,8, AVIF 0,7, WebP 85 (`ImageEngine.Options`,
+  nastavení zatím není).
+- `Jobs/`: `actor JobQueue` (max N paralelně, výchozí 2, `setMaxConcurrent`, zrušení jednoho/všech, události přes `AsyncStream`),
+  `ProcessRunner` (`Process` svázaný s Taskem: zrušení = SIGTERM, `ProcessRegistry.terminateAll()` při ukončení appky),
+  `OutputNamer` (`foto.png` → `foto.webp`, kolize `foto 2.webp`…, `O_EXCL` rezervace názvu → paralelní joby se nepřetnou,
+  zkrácení na 255 B; originál se nikdy nepřepíše), `PartialOutputs` (rozdělané výstupy se při chybě/zrušení/ukončení smažou),
+  `OutputFolderResolver` + `FolderPicker` (složka jen pro čtení → dialog „Uložit sem“, zapamatuje se pro další soubory),
+  `ICloud` (nestažené soubory se stáhnou, timeout 2 min → srozumitelná chyba), `JobError` (česky pro lidi, detail do `Log.jobs`).
+- Zpětná vazba: `JobCenter` + HUD v pravém dolním rohu (tmavý, progress, ✕ zrušit, po dokončení „Zobrazit ve Finderu“),
+  zvuk Glass/Basso (`soundsEnabled`), haptika (`hapticsEnabled`), uživatelská notifikace s akcí „Zobrazit ve Finderu“
+  (oprávnění se žádá při prvním výsledku). Jeden souhrn za dávku (víc souborů = jedna notifikace).
+- Testy: 89 testů zelených – `OutputNamer` (kolize, diakritika, mezery, bez přípony, skryté, víc teček, dlouhé názvy, claim na disku,
+  složka jen pro čtení), `FileKind`/`OperationCatalog` (typ → nabídka, průnik, šedý WebP, AVIF skrytý, přetečení na 8), `ImageEngine`
+  (všechny formáty, bílé pozadí, orientace, P3 profil, SVG, PDF, víc obrázků → PDF, poškozený soubor, chybějící cwebp),
+  `JobQueue` (limit paralelismu, zrušení), `ProcessRunner` (zrušení zabije proces). Fixtury se generují v testech do tmp.
+- Nalezená chyba při testech: `CGPDFPage.getDrawingTransform` stránku nikdy nezvětšuje – render PDF se musí škálovat ručně.
+
+Známá omezení:
+- Animovaný GIF / vícestránkový TIFF se čte jen první snímek. 16bit obrázky se ukládají jako 8bit.
+- Nastavení kvality, výstupní složky a počtu paralelních úloh zatím není v UI.
+- Dílky Nástroje a Akce kromě „Kopírovat cestu“ jsou pořád placeholder.
+
 ## Další kroky
 
-- Ruční ověření gesta (Finder, plocha, jiné aplikace; Shift před/po začátku tažení; Q/E/Esc; fullscreen Space;
+- Ruční ověření gesta a převodu (Finder, plocha, jiné aplikace; Shift před/po začátku tažení; Q/E/Esc; fullscreen Space;
   2. monitor) a doladění podle pocitu.
-- **Fáze 3 – Obrázky** (ImageIO/CoreImage/cwebp) + JobQueue, HUD, notifikace, OutputNamer. Fáze 4–9 viz `PROMPT.md` sekce 7.
+- **Fáze 4+** viz `PROMPT.md` sekce 7 (video/audio přes AVFoundation/ffmpeg, PDF, dokumenty, archivy, nástroje…).

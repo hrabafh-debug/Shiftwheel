@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class WheelModel {
-    let pages: [WheelPage]
+    var pages: [WheelPage]
     var pageIndex = 0
     var pageDirection = 1
     var highlightedIndex: Int?

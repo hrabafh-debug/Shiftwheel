@@ -25,7 +25,7 @@ enum WheelDemoData {
             WheelDisplayItem("PŘIPNOUT", symbol: "pin"),
             WheelDisplayItem("KOPÍROVAT", symbol: "doc.on.doc"),
             WheelDisplayItem("PŘESUNOUT", symbol: "folder"),
-            WheelDisplayItem("CESTA", symbol: "link", id: WheelAction.copyPath.rawValue),
+            WheelDisplayItem("CESTA", symbol: "link", id: WheelAction.copyPathID),
             WheelDisplayItem("TERMINÁL", symbol: "terminal"),
         ]),
     ]

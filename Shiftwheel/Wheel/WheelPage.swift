@@ -1,42 +1,90 @@
 import Foundation
 
-/// What dropping on a segment does. Phase 2 has a single real action; the rest are placeholders.
-enum WheelAction: String, Sendable {
+/// What dropping on a segment does.
+enum WheelAction: Sendable, Equatable {
+    /// Not implemented yet – the drop is rejected.
     case placeholder
-    case copyPath = "copy-path"
+    case copyPath
+    case run(any Operation)
+    /// „Další…“: the remaining operations in a pop-up menu.
+    case more([OfferedOperation])
+
+    static let copyPathID = "copy-path"
+    static let moreID = "more"
+
+    static func == (lhs: WheelAction, rhs: WheelAction) -> Bool {
+        switch (lhs, rhs) {
+        case (.placeholder, .placeholder), (.copyPath, .copyPath): true
+        case let (.run(a), .run(b)): a.id == b.id
+        case let (.more(a), .more(b)): a.map(\.operation.id) == b.map(\.operation.id)
+        default: false
+        }
+    }
 }
 
 struct WheelSegment: Identifiable, Sendable {
     let item: WheelDisplayItem
     let action: WheelAction
-    /// Shown in the centre pill while the segment is highlighted.
+    /// Shown in the centre pill while the segment is highlighted (for a greyed-out segment: why it is unavailable).
     let hint: String
 
     var id: String { item.id }
+    var isEnabled: Bool { item.isEnabled }
 }
 
 struct WheelPage: Sendable {
-    let title: String
+    let kind: PageKind
     let segments: [WheelSegment]
 
+    var title: String { kind.title }
     var items: [WheelDisplayItem] { segments.map(\.item) }
 
-    static let empty = WheelPage(title: "", segments: [])
+    static let empty = WheelPage(kind: .actions, segments: [])
 }
 
 enum WheelCatalog {
-    /// Převést / Nástroje / Akce built from the demo data; „CESTA“ on Akce copies the dropped paths.
+    /// Static pages from the demo data (onboarding preview, tests); „CESTA“ on Akce copies the dropped paths.
     static let placeholderPages: [WheelPage] = WheelDemoData.pages.enumerated().map { pageIndex, page in
-        WheelPage(title: page.title, segments: page.items.map { item in
-            let action = WheelAction(rawValue: item.id) ?? .placeholder
-            return WheelSegment(item: item, action: action, hint: hint(for: item, action: action, isConvertPage: pageIndex == 0))
+        let kind = PageKind(rawValue: pageIndex) ?? .actions
+        return WheelPage(kind: kind, segments: page.items.map { item in
+            let action: WheelAction = item.id == WheelAction.copyPathID ? .copyPath : .placeholder
+            return WheelSegment(item: item, action: action, hint: hint(for: item, action: action, isConvertPage: kind == .convert))
         })
+    }
+
+    /// Pages for a real drag: „Převést“ only when something can be converted, Nástroje and Akce always.
+    static func pages(for urls: [URL], availability: ToolAvailability) -> [WheelPage] {
+        pages(forKinds: urls.map(FileKind.init(url:)), availability: availability)
+    }
+
+    static func pages(forKinds kinds: [FileKind], availability: ToolAvailability) -> [WheelPage] {
+        var pages: [WheelPage] = []
+        let convert = OperationCatalog.offers(for: kinds, page: .convert, availability: availability)
+        if !convert.isEmpty {
+            pages.append(WheelPage(kind: .convert, segments: segments(for: convert)))
+        }
+        pages.append(contentsOf: placeholderPages.filter { $0.kind != .convert })
+        return pages
+    }
+
+    static func segments(for offers: [OfferedOperation]) -> [WheelSegment] {
+        let (visible, overflow) = OperationCatalog.split(offers)
+        var segments = visible.map { offered -> WheelSegment in
+            let operation = offered.operation
+            let item = WheelDisplayItem(operation.label, symbol: operation.symbol, id: operation.id, isEnabled: offered.isEnabled)
+            return WheelSegment(item: item, action: .run(operation), hint: offered.disabledHint ?? operation.hint)
+        }
+        if !overflow.isEmpty {
+            let item = WheelDisplayItem("DALŠÍ…", symbol: "ellipsis", id: WheelAction.moreID)
+            segments.append(WheelSegment(item: item, action: .more(overflow), hint: "Další možnosti…"))
+        }
+        return segments
     }
 
     private static func hint(for item: WheelDisplayItem, action: WheelAction, isConvertPage: Bool) -> String {
         switch action {
         case .copyPath: "Kopírovat cestu"
-        case .placeholder: isConvertPage ? "→ \(item.label)" : item.label.capitalized(with: Locale(identifier: "cs"))
+        default: isConvertPage ? "→ \(item.label)" : item.label.capitalized(with: Locale(identifier: "cs"))
         }
     }
 }

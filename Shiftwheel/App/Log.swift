@@ -9,4 +9,6 @@ enum Log {
     static let drag = Logger(subsystem: subsystem, category: "drag")
     static let keys = Logger(subsystem: subsystem, category: "keys")
     static let wheel = Logger(subsystem: subsystem, category: "wheel")
+    static let jobs = Logger(subsystem: subsystem, category: "jobs")
+    static let engine = Logger(subsystem: subsystem, category: "engine")
 }
