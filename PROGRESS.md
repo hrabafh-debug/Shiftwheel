@@ -3,7 +3,7 @@
 ## Fáze 1: Kostra ✅ (9. 12. 2026)
 
 Hotovo:
-- XcodeGen projekt (`project.yml`), Swift 6 strict concurrency, macOS 14+, arm64, bez sandboxu, ad-hoc podpis.
+- XcodeGen projekt (`project.yml`), Swift 6 strict concurrency, macOS 14+, arm64, bez sandboxu, podpis lokální identitou „Shiftwheel Local Signing“ (fallback ad-hoc).
 - `Makefile`: `make build`, `make test`, `make run`, `make clean`.
 - Menu bar app (`LSUIElement`, ikona volantu `steeringwheel`), menu: stav oprávnění, Průvodce…, Nastavení…, Ukončit.
 - Onboarding: borderless „stadion“ okno, vlevo živé demo kolečka (lístky, zvýraznění dokola, přepínání stránek
@@ -20,9 +20,9 @@ Hotovo:
 - Ověřeno ručně: aplikace se spustí, onboarding se vykreslí správně (screenshot).
 
 Známá omezení:
-- Ad-hoc podpis → po každém rebuildu macOS zapomene oprávnění Zpřístupnění (záznam v seznamu zůstane, ale neplatí).
-  Řešení při vývoji: v Nastavení systému → Soukromí → Zpřístupnění Shiftwheel odebrat (−) a znovu přidat/povolit.
-  Trvalé řešení: stálý podpisový certifikát (Apple Development z Xcode s Apple ID, nebo self-signed „code signing“ cert v Klíčence).
+- Podpis: lokální self-signed identita „Shiftwheel Local Signing“ v login Klíčence (vytvořena `make signing-cert`).
+  Designated requirement = bundle id + hash certifikátu, takže Zpřístupnění vydrží rebuildy. `make verify-signature` ověří.
+  Bez identity Makefile padá na ad-hoc (`-`) → po každém rebuildu nutné Zpřístupnění odebrat a znovu přidat.
 - Spuštění po přihlášení spolehlivě funguje až z `/Applications` (fáze 9).
 
 ## Fáze 2: Gesto + kolečko ✅ (9. 12. 2026)

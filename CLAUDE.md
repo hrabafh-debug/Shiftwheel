@@ -8,4 +8,4 @@
   nic neblokuje main thread. Logy přes `Log.*` (`os.Logger`).
 - Geometrie kolečka: `WheelLayout` – dílek 0 nahoře, indexy po směru hodin, y dolů. Vizuální tokeny v `Design/Theme.swift`.
 - Po každé fázi: build bez varování, testy zelené, aktualizovat `PROGRESS.md`, commit.
-- Ad-hoc podpis: po rebuildu je nutné znovu udělit Zpřístupnění (viz PROGRESS.md).
+- Podpis: identita „Shiftwheel Local Signing“ (Makefile ji najde sám) → Zpřístupnění vydrží rebuild. Bez ní ad-hoc (viz PROGRESS.md).
