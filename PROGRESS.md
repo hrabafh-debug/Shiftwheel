@@ -253,6 +253,49 @@ Známá omezení:
 - Silnější komprese PDF může u skenů viditelně rozmazat drobný text.
 - Rychlé zkrácení bez překódování řeže na klíčových snímcích, začátek se tak může o pár sekund lišit.
 
+## Fáze 7: Stránka „Akce“ ✅ (11. 12. 2026)
+
+Stránka Akce funguje pro libovolný soubor i složku (i výběr více položek) a je v kolečku vždy. Žádný dílek už není placeholder.
+`WheelAction` dostal případ `.file(FileAction)`; id dílků (`airdrop`, `pin`, `copy-to`, `move-to`, `terminal`, `copy-path`) jsou stabilní kvůli fázi 8.
+
+| Dílek | Co dělá |
+|---|---|
+| AIRDROP | `NSSharingService(named: .sendViaAirDrop)`, systémové okno AirDropu; nedostupnost / chyba → HUD („Zkontroluj Wi-Fi a Bluetooth“), zavření okna se nehlásí jako chyba |
+| PŘIPNOUT | malé okno nad všemi (`.floating`, na všech plochách i ve fullscreenu, nikdy nekrade fokus) s ikonou a názvem; víc souborů = seznam + „Přetáhnout vše“. Z okna jde soubor přetáhnout ven (vlastní `NSDraggingSource`, i víc souborů najednou), dvojklik / pravé tlačítko = Zobrazit ve Finderu / Kopírovat cestu. Okno se přesouvá za záhlaví, ✕ zavře. Další pin se posune stranou |
+| KOPÍROVAT / PŘESUNOUT | po dropu menu u kurzoru: naposledy použité složky (max. 6) → Plocha / Dokumenty / Stažené (jen ty, co v „naposledy“ ještě nejsou) → „Vybrat složku…“ (`NSOpenPanel`) → „Vymazat naposledy použité“. Pak jedna úloha na položku přes `JobQueue` (HUD, zrušení ✕, chyby česky) |
+| CESTA | beze změny (fáze 2) |
+| TERMINÁL | `NSWorkspace.open` v Terminal.app: složka sama, soubor / balíček (`.app`) jeho nadřazená složka, odkaz na složku jako složka, duplicity jednou. Bez práv k Automation |
+
+**Kopírování a přesun (`Actions/FileTransfer.swift`, `Catalog/TransferOperation.swift`)**
+- Nikdy nepřepíše: cíl se rezervuje atomicky přes `OutputNamer.claim` (`O_EXCL`), kolize = `foto 2.jpg`. `OutputNamer` dostal
+  `claim(stem:extension:in:…keepsExtensionCase:)` – přípona se nezmenšuje (`IMG.JPG` zůstane), `data.tar.gz` → `data 2.tar.gz`, složka `v1.2` → `v1.2 2`.
+- Kopie: `/usr/bin/ditto --clone` přes `ProcessRunner` (na APFS klon = okamžitě, zachová xattry / tagy / ACL, jde zrušit; zrušení nebo chyba smaže
+  rozdělanou kopii). Atributy samotné složky doplní `copyfile(COPYFILE_METADATA)`. Symlink se kopíruje jako odkaz, ne jeho cíl.
+- **Přesun je jediná akce, která smí smazat originál**, a to až po úplné kopii: před kopií se uloží snímek originálu (cesta, typ, velikost, cíl odkazu,
+  mtime), po ní se ověří, že originál je beze změny a že kopie obsahuje každou položku se stejným typem a velikostí (`.DS_Store` se ignoruje).
+  Teprve pak se kopie „potvrdí“ (přestane být mazatelná při ukončení appky) a originál se smaže. Nesedí → `copyIncomplete`, originál zůstane,
+  kopie se smaže. Nejde smazat originál (read-only složka) → hotová kopie zůstane a chyba to říká.
+- Odmítnuto: cíl neexistuje, složka do sebe / do své podsložky (porovnává se podle inode, takže funguje i při jiné velikosti písmen a přes symlinky),
+  přesun disku / domovské složky / čehokoli, co ji obsahuje; přesun do složky, kde položka už je, nic nedělá („Už je ve složce …“).
+- HUD: výsledek kopie se nehlásí jako „uloženo vedle originálů“ (`Operation.savesNextToOriginals`), stejné poznámky se říkají jednou.
+  `JobCenter.showFailure` ukazuje chyby akcí mimo frontu (AirDrop, Terminál).
+- `RecentDestinations` (UserDefaults `recentDestinations`, cesty, nejnovější první, max. 6, neexistující se při výpisu přeskočí, ale zůstanou
+  uložené – odpojený disk se vrátí).
+
+Testy: 394 celkem zelených. Nový `Tests/ActionTests.swift` (55): pojmenování cíle a velikost přípon, úložiště posledních složek, rozlišení cesty
+pro Terminál a bezpečnost přesunu na skutečných souborech v tmp (neúplná / zkrácená / za běhu změněná kopie, chyba, zrušení, read-only cíl i zdroj,
+složka do sebe, symlinky, skryté soubory, diakritika, xattry, ochrana domova a disku), `TransferOperation`, stránka Akce, text HUD, geometrie
+připnutého okna.
+
+**Neověřeno živě**: aplikace po buildu startuje, ale gesto (drop na dílky Akce), menu cílových složek, připnuté okno, AirDrop a okno Terminálu
+jsem nezkoušel – testy pokrývají logiku, ne UI. Ruční scénáře jsou v „Další kroky“.
+
+Známá omezení:
+- Kopie přes `ditto` nehlásí průběh (HUD je neurčitý); zrušení funguje.
+- Táhnutí z připnutého okna jen kopíruje / odkazuje (nikdy nepřesune originál); kolečko z něj neotevřeš (tažení z vlastní aplikace globální monitor nevidí).
+- „Oblíbené“ složky jsou zatím jen naposledy použité + Plocha / Dokumenty / Stažené; vlastní seznam a volba jiného terminálu (iTerm…) patří do nastavení (fáze 8).
+- Plocha / Dokumenty / Stažené jako cíl vyvolá při prvním použití systémový dotaz na přístup ke složce.
+
 ## Další kroky
 
 - Ruční ověření gesta a převodu (Finder, plocha, jiné aplikace; Shift před/po začátku tažení; Q/E/Esc; fullscreen Space;
@@ -261,4 +304,7 @@ Známá omezení:
 - Ruční ověření fáze 5 (PDF → obrázky/TXT, DOCX/MD → PDF, ZIP z Finderu → rozbalit, složka → ZIP, víc souborů → Archiv.zip, šedé dílky u XLSX/PPTX).
 - Ruční ověření fáze 6: stránka Nástroje (Q/E) u obrázku, videa a PDF; podnabídky; všechna čtyři okna (zkrátit, ořez, stránky,
   anotace); OCR → schránka; odstranění pozadí na reálné fotce.
-- **Fáze 7+** viz `PROMPT.md` sekce 7. Známá chyba pro fázi 9: systémové notifikace se neukazují (oprávnění zamítnuto).
+- Ruční ověření fáze 7: na stránce Akce (Q/E) – KOPÍROVAT a PŘESUNOUT na soubor i složku (menu, výběr složky, kolize jmen, zrušení z HUD,
+  přesun na jiný disk), PŘIPNOUT (jeden i víc souborů, přetažení ven do Finderu / Mailu, ✕, přesouvání za záhlaví, fullscreen Space),
+  AIRDROP (okno s okolními zařízeními), TERMINÁL (soubor, složka, `.app`, víc položek z různých složek).
+- **Fáze 8+** viz `PROMPT.md` sekce 7. Známá chyba pro fázi 9: systémové notifikace se neukazují (oprávnění zamítnuto).
