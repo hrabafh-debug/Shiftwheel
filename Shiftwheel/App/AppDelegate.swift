@@ -4,9 +4,10 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let permission = AccessibilityPermission()
     let toolLocator = ToolLocatorModel()
+    let notificationPermission = NotificationPermission()
     private let onboarding = OnboardingWindowController()
     private var wheelController: WheelController?
-    private var jobCenter: JobCenter?
+    private(set) var jobCenter: JobCenter?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppSettings.registerDefaults()
@@ -14,8 +15,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         guard !Self.isRunningTests else { return }
 
-        let jobCenter = JobCenter()
+        let jobCenter = JobCenter(notificationPermission: notificationPermission)
         jobCenter.configureNotifications()
+        Task { await notificationPermission.requestIfNeeded() }
         self.jobCenter = jobCenter
         let controller = WheelController(permission: permission, jobCenter: jobCenter)
         controller.start()

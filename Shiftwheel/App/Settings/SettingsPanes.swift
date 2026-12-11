@@ -125,6 +125,7 @@ private struct StatusLabelStyle: LabelStyle {
 
 struct PermissionsSettingsPane: View {
     @Environment(AccessibilityPermission.self) private var permission
+    @Environment(NotificationPermission.self) private var notifications
 
     var body: some View {
         Form {
@@ -142,8 +143,40 @@ struct PermissionsSettingsPane: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+
+            Section {
+                LabeledContent("Oznámení") {
+                    HStack {
+                        switch notifications.state {
+                        case .authorized:
+                            Label("Povoleno", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                            Button("Zkušební oznámení") { Task { await notifications.sendTest() } }
+                        case .notDetermined:
+                            Button("Povolit…") { Task { await notifications.requestIfNeeded() } }
+                        case .denied:
+                            Label(notifications.state.summary, systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                            Button("Otevřít Nastavení systému") { notifications.openSystemSettings() }
+                        case .unknown:
+                            ProgressView().controlSize(.small)
+                        }
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            } footer: {
+                Text("Oznámení po dokončení úlohy s tlačítkem „Zobrazit ve Finderu“. Bez povolení ti zbývá okno s průběhem u kurzoru, které se ukáže vždy.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
+        .task {
+            while !Task.isCancelled {
+                await notifications.refresh()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
     }
 }
 

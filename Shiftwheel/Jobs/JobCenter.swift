@@ -24,15 +24,19 @@ final class JobCenter {
     private let resolver: OutputFolderResolver
     private let preferences: PreferencesStore
     private let hud = ProgressHUDController()
-    private let notifications = NotificationService()
+    private let notifications: NotificationService
     private var session = Session()
     private var eventTask: Task<Void, Never>?
 
     private static let successDuration: Duration = .seconds(4)
     private static let failureDuration: Duration = .seconds(8)
 
-    init(maxConcurrent: Int = 2, preferences: PreferencesStore = .shared) {
+    init(
+        maxConcurrent: Int = 2, preferences: PreferencesStore = .shared,
+        notificationPermission: NotificationPermission = NotificationPermission()
+    ) {
         self.preferences = preferences
+        notifications = NotificationService(permission: notificationPermission)
         let resolver = OutputFolderResolver(
             chooser: { folder in await FolderPicker.choose(for: folder) },
             settings: { preferences.current.output },

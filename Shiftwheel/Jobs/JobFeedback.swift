@@ -40,11 +40,16 @@ final class NotificationCenterDelegate: NSObject, UNUserNotificationCenterDelega
     }
 }
 
-/// User notifications with a „Zobrazit ve Finderu“ button. Authorization is requested on the first job result.
+/// User notifications with a „Zobrazit ve Finderu“ button. The permission itself lives in `NotificationPermission`;
+/// when it is missing the notification is skipped and the HUD (always shown) is the only feedback.
 @MainActor
 final class NotificationService {
     private let delegate = NotificationCenterDelegate()
-    private var isAuthorized: Bool?
+    let permission: NotificationPermission
+
+    init(permission: NotificationPermission = NotificationPermission()) {
+        self.permission = permission
+    }
 
     func configure() {
         let center = UNUserNotificationCenter.current()
@@ -56,27 +61,6 @@ final class NotificationService {
     }
 
     func post(title: String, body: String, revealing url: URL?) async {
-        let center = UNUserNotificationCenter.current()
-        if isAuthorized == nil {
-            do {
-                isAuthorized = try await center.requestAuthorization(options: [.alert])
-            } catch {
-                Log.jobs.error("Notification authorization failed: \(error.localizedDescription, privacy: .public)")
-                isAuthorized = false
-            }
-        }
-        guard isAuthorized == true else { return }
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
-        if let url {
-            content.categoryIdentifier = NotificationCenterDelegate.categoryID
-            content.userInfo = [NotificationCenterDelegate.pathKey: url.path(percentEncoded: false)]
-        }
-        do {
-            try await center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
-        } catch {
-            Log.jobs.error("Could not post notification: \(error.localizedDescription, privacy: .public)")
-        }
+        await permission.post(title: title, body: body, revealing: url)
     }
 }
