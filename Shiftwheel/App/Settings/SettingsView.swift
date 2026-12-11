@@ -5,6 +5,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case wheels
     case quality
     case output
+    case actions
     case tools
     case permissions
     case about
@@ -17,6 +18,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .wheels: "Kolečka"
         case .quality: "Kvalita"
         case .output: "Výstup"
+        case .actions: "Akce"
         case .tools: "Nástroje"
         case .permissions: "Oprávnění"
         case .about: "O aplikaci"
@@ -29,6 +31,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .wheels: "circle.circle"
         case .quality: "slider.horizontal.3"
         case .output: "folder"
+        case .actions: "bolt"
         case .tools: "wrench.and.screwdriver"
         case .permissions: "hand.raised"
         case .about: "info.circle"
@@ -60,15 +63,10 @@ struct SettingsView: View {
     private func detail(for pane: SettingsPane) -> some View {
         switch pane {
         case .general: GeneralSettingsPane()
-        case .wheels:
-            ComingSoonPane(symbol: pane.symbol, title: "Přizpůsobení koleček",
-                           message: "Zapínání, vypínání a přeuspořádání dílků pro každý typ souboru.")
-        case .quality:
-            ComingSoonPane(symbol: pane.symbol, title: "Kvalita podle formátu",
-                           message: "Kvalita JPEG/WebP/HEIC, kodek a CRF videa, datový tok zvuku.")
-        case .output:
-            ComingSoonPane(symbol: pane.symbol, title: "Kam ukládat výsledky",
-                           message: "Zatím se vše ukládá vedle originálu (foto.png → foto.webp, při kolizi foto 2.webp).")
+        case .wheels: WheelsSettingsPane()
+        case .quality: QualitySettingsPane()
+        case .output: OutputSettingsPane()
+        case .actions: ActionsSettingsPane()
         case .tools: ToolsSettingsPane()
         case .permissions: PermissionsSettingsPane()
         case .about: AboutSettingsPane()
