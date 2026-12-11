@@ -395,7 +395,7 @@ banner oznámení (čeká na povolení v Nastavení systému), druhý monitor a 
 
 ## Projekt hotov – shrnutí a známá omezení
 
-Fáze 1–9 jsou hotové. Shiftwheel umí převod obrázků, videa/audia, PDF, dokumentů, tabulek a archivů, 20+ nástrojů, akce (AirDrop, připnutí,
+Fáze 1–9 jsou hotové. Shiftwheel umí převod obrázků, videa/audia, PDF, dokumentů, tabulek a archivů, řadu nástrojů, akce (AirDrop, připnutí,
 kopírovat/přesunout, Terminál, cesta), plně nastavitelná kolečka, kvalitu a výstup. Zůstává:
 
 - Žádný z externích nástrojů není povinný; bez ffmpeg / LibreOffice / pandoc jsou odpovídající dílky šedé (viz fáze 4–5).
