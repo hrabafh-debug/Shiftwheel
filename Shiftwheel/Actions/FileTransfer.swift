@@ -49,6 +49,7 @@ enum FileTransfer {
         _ mode: Mode,
         item source: URL,
         into folder: URL,
+        collision: CollisionStyle = .space,
         copier: Copier = { try await copyContents(of: $0, to: $1, kind: $2) }
     ) async throws -> Outcome {
         let kind = try itemKind(of: source)
@@ -68,7 +69,7 @@ enum FileTransfer {
         let parts = nameParts(of: source.lastPathComponent, isPlainFolder: kind == .folder)
         let destination = try OutputNamer.claim(
             stem: parts.stem, extension: parts.extension, in: folder, isDirectory: kind.isDirectory,
-            keepsExtensionCase: true
+            keepsExtensionCase: true, collision: collision
         )
         do {
             try await copier(source, destination, kind)

@@ -20,7 +20,9 @@ struct TransferOperation: Operation {
         guard let input = inputs.first else { return [] }
         try await ICloud.ensureAvailable(input)
         let folder = "„\(RecentDestinations.displayName(of: destination))“"
-        switch try await FileTransfer.perform(mode, item: input, into: destination) {
+        switch try await FileTransfer.perform(
+            mode, item: input, into: destination, collision: context.output.collisionStyle
+        ) {
         case .transferred(let result):
             context.reportNote("\(mode == .copy ? "Zkopírováno" : "Přesunuto") do \(folder)")
             return [result]

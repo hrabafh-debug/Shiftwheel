@@ -62,22 +62,52 @@ enum WheelCatalog {
     }
 
     /// Pages for a real drag: „Převést“ only when something can be converted, Nástroje and Akce always.
-    static func pages(for urls: [URL], availability: ToolAvailability) -> [WheelPage] {
-        pages(forKinds: urls.map(FileKind.init(url:)), availability: availability)
+    /// `configuration` (Nastavení → Kolečka) reorders and hides petals; it never leaves the wheel without a page.
+    static func pages(
+        for urls: [URL], availability: ToolAvailability, configuration: WheelConfiguration = WheelConfiguration()
+    ) -> [WheelPage] {
+        pages(forKinds: urls.map(FileKind.init(url:)), availability: availability, configuration: configuration)
     }
 
-    static func pages(forKinds kinds: [FileKind], availability: ToolAvailability) -> [WheelPage] {
+    static func pages(
+        forKinds kinds: [FileKind], availability: ToolAvailability, configuration: WheelConfiguration = WheelConfiguration()
+    ) -> [WheelPage] {
+        let configured = buildPages(forKinds: kinds, availability: availability, configuration: configuration)
+        // Hiding every petal of every page would leave nothing to drop on – fall back to the defaults then.
+        if configured.isEmpty, configuration.isCustomized {
+            return buildPages(forKinds: kinds, availability: availability, configuration: WheelConfiguration())
+        }
+        return configured
+    }
+
+    private static func buildPages(
+        forKinds kinds: [FileKind], availability: ToolAvailability, configuration: WheelConfiguration
+    ) -> [WheelPage] {
+        let categories = WheelFileCategory.categories(for: kinds)
+        func offers(for page: PageKind) -> [OfferedOperation] {
+            configuration.arranged(
+                OperationCatalog.offers(for: kinds, page: page, availability: availability),
+                id: { $0.operation.id }, page: page, categories: categories
+            )
+        }
+
         var pages: [WheelPage] = []
-        let convert = OperationCatalog.offers(for: kinds, page: .convert, availability: availability)
+        let convert = offers(for: .convert)
         if !convert.isEmpty {
             pages.append(WheelPage(kind: .convert, segments: segments(for: convert)))
         }
         // „Nástroje“ is left out, like „Převést“, when no tool applies to the selection (an archive, a folder…).
-        let tools = OperationCatalog.offers(for: kinds, page: .tools, availability: availability)
+        let tools = offers(for: .tools)
         if !tools.isEmpty {
             pages.append(WheelPage(kind: .tools, segments: segments(for: tools)))
         }
-        pages.append(contentsOf: placeholderPages.filter { $0.kind == .actions })
+        let actions = configuration.arranged(
+            placeholderPages.filter { $0.kind == .actions }.flatMap(\.segments),
+            id: { $0.item.id }, page: .actions, categories: categories
+        )
+        if !actions.isEmpty {
+            pages.append(WheelPage(kind: .actions, segments: actions))
+        }
         return pages
     }
 

@@ -5,6 +5,7 @@ import AppKit
 enum DestinationMenu {
     static func present(
         mode: FileTransfer.Mode,
+        favorites: [URL] = [],
         recents: RecentDestinations = RecentDestinations(),
         onSelect: @escaping (URL) -> Void
     ) {
@@ -17,7 +18,15 @@ enum DestinationMenu {
             onSelect(folder)
         }
 
-        let recent = recents.folders()
+        if !favorites.isEmpty {
+            menu.addItem(header("\(verb) do – oblíbené"))
+            favorites.forEach { folder in
+                menu.addItem(item(for: folder, title: RecentDestinations.displayName(of: folder), symbol: "star.fill", pick: pick))
+            }
+            menu.addItem(.separator())
+        }
+
+        let recent = RecentDestinations.suggestions(recents.folders(), excluding: favorites)
         if !recent.isEmpty {
             menu.addItem(header("\(verb) do – naposledy"))
             zip(recent, RecentDestinations.menuTitles(for: recent)).forEach { folder, title in
@@ -26,9 +35,9 @@ enum DestinationMenu {
             menu.addItem(.separator())
         }
 
-        let usual = RecentDestinations.suggestions(usualFolders(), excluding: recent)
+        let usual = RecentDestinations.suggestions(usualFolders(), excluding: favorites + recent)
         if !usual.isEmpty {
-            menu.addItem(header(recent.isEmpty ? "\(verb) do" : "Další složky"))
+            menu.addItem(header(recent.isEmpty && favorites.isEmpty ? "\(verb) do" : "Další složky"))
             usual.forEach { folder in
                 menu.addItem(item(for: folder, title: RecentDestinations.displayName(of: folder), pick: pick))
             }
@@ -40,7 +49,7 @@ enum DestinationMenu {
             guard let folder = FolderPicker.choose(prompt: "\(verb) sem", message: message) else { return }
             pick(folder)
         })
-        if !recent.isEmpty {
+        if !recents.folders().isEmpty {
             menu.addItem(ClosureMenuItem(title: "Vymazat naposledy použité") { recents.clear() })
         }
 
@@ -60,9 +69,11 @@ enum DestinationMenu {
         return item
     }
 
-    private static func item(for folder: URL, title: String, pick: @escaping (URL) -> Void) -> NSMenuItem {
+    private static func item(
+        for folder: URL, title: String, symbol: String = "folder", pick: @escaping (URL) -> Void
+    ) -> NSMenuItem {
         let item = ClosureMenuItem(title: title) { pick(folder) }
-        let icon = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+        let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         item.image = icon
         item.toolTip = RecentDestinations.normalizedPath(folder)
         return item

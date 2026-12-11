@@ -47,7 +47,7 @@ enum PDFPagesExport {
         if count == 1 {
             let destination = try await context.claimOutput(for: naming, extension: format.fileExtension)
             do {
-                let loaded = try ImageEngine.renderPDFPage(document, number: 1)
+                let loaded = try ImageEngine.renderPDFPage(document, number: 1, dpi: context.imageOptions.pdfRenderDPI)
                 try await ImageEngine.convert(loaded, to: format, destination: destination,
                                               options: context.imageOptions, tools: context.tools)
                 context.reportProgress(1)
@@ -67,7 +67,7 @@ enum PDFPagesExport {
                 try Task.checkCancellation()
                 let padded = String(repeating: "0", count: width - String(number).count) + String(number)
                 let name = OutputNamer.candidateName(stem: "\(stem) \(padded)", extension: format.fileExtension, attempt: 1)
-                let loaded = try ImageEngine.renderPDFPage(document, number: number)
+                let loaded = try ImageEngine.renderPDFPage(document, number: number, dpi: context.imageOptions.pdfRenderDPI)
                 try await ImageEngine.convert(loaded, to: format, destination: folder.appendingPathComponent(name),
                                               options: context.imageOptions, tools: context.tools)
                 context.reportProgress(Double(number) / Double(count))

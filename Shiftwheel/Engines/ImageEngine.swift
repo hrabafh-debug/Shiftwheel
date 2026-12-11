@@ -11,6 +11,8 @@ enum ImageEngine {
         var heicQuality = 0.8
         var avifQuality = 0.7
         var webpQuality = 85
+        /// Resolution PDF pages are rendered at when a PDF is read as an image.
+        var pdfRenderDPI = 300.0
     }
 
     struct LoadedImage {
@@ -19,7 +21,7 @@ enum ImageEngine {
         let dpi: Double
     }
 
-    private static let pdfRenderDPI = 300.0
+    static let defaultPDFRenderDPI = 300.0
     private static let svgMinSide = 2048.0
     private static let maxRenderSide = 8192.0
     private static let icnsSizes = [16, 32, 64, 128, 256, 512, 1024]
@@ -34,7 +36,7 @@ enum ImageEngine {
         tools: ToolLocator = ToolLocator()
     ) async throws {
         try Task.checkCancellation()
-        let loaded = try load(input)
+        let loaded = try load(input, pdfDPI: options.pdfRenderDPI)
         try await convert(loaded, to: format, destination: destination, options: options, tools: tools)
     }
 
@@ -70,12 +72,12 @@ enum ImageEngine {
         progress(1)
     }
 
-    static func load(_ url: URL) throws -> LoadedImage {
+    static func load(_ url: URL, pdfDPI: Double = defaultPDFRenderDPI) throws -> LoadedImage {
         let path = url.path(percentEncoded: false)
         guard FileManager.default.fileExists(atPath: path) else { throw JobError.inputMissing }
         guard FileManager.default.isReadableFile(atPath: path) else { throw JobError.unreadable }
         switch FileKind(url: url) {
-        case .pdf: return try renderPDFFirstPage(url)
+        case .pdf: return try renderPDFFirstPage(url, dpi: pdfDPI)
         case .svg: return try renderSVG(url)
         case .image, .rawImage: return try loadRaster(url)
         case .video, .audio, .document, .archive, .folder, .other: throw JobError.unsupportedInput
@@ -123,8 +125,8 @@ enum ImageEngine {
         return best.index
     }
 
-    private static func renderPDFFirstPage(_ url: URL) throws -> LoadedImage {
-        try renderPDFPage(try openPDF(url), number: 1)
+    private static func renderPDFFirstPage(_ url: URL, dpi: Double) throws -> LoadedImage {
+        try renderPDFPage(try openPDF(url), number: 1, dpi: dpi)
     }
 
     /// Opens a PDF for rendering; an encrypted one that needs a password is reported as such.
@@ -137,14 +139,14 @@ enum ImageEngine {
         return document
     }
 
-    /// One PDF page (1-based) as a bitmap at 300 dpi on white, longest side capped at 8192 px.
-    static func renderPDFPage(_ document: CGPDFDocument, number: Int) throws -> LoadedImage {
+    /// One PDF page (1-based) as a bitmap at `dpi` (300 by default) on white, longest side capped at 8192 px.
+    static func renderPDFPage(_ document: CGPDFDocument, number: Int, dpi: Double = defaultPDFRenderDPI) throws -> LoadedImage {
         guard let page = document.page(at: number) else { throw JobError.corrupt }
 
         var box = page.getBoxRect(.cropBox)
         if page.rotationAngle % 180 != 0 { box = CGRect(x: 0, y: 0, width: box.height, height: box.width) }
         guard box.width > 0, box.height > 0 else { throw JobError.corrupt }
-        let scale = min(pdfRenderDPI / 72, maxRenderSide / max(box.width, box.height))
+        let scale = min(max(dpi, 36) / 72, maxRenderSide / max(box.width, box.height))
         let size = CGSize(width: (box.width * scale).rounded(.up), height: (box.height * scale).rounded(.up))
 
         guard let context = makeContext(width: Int(size.width), height: Int(size.height), space: nil, alpha: .premultipliedLast) else {
@@ -158,7 +160,7 @@ enum ImageEngine {
         context.concatenate(page.getDrawingTransform(.cropBox, rect: CGRect(origin: .zero, size: box.size), rotate: 0, preserveAspectRatio: true))
         context.drawPDFPage(page)
         guard let image = context.makeImage() else { throw JobError.corrupt }
-        return LoadedImage(image: image, metadata: [:], dpi: pdfRenderDPI)
+        return LoadedImage(image: image, metadata: [:], dpi: max(dpi, 36))
     }
 
     private static func renderSVG(_ url: URL) throws -> LoadedImage {

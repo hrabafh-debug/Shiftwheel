@@ -45,12 +45,19 @@ final class FileActionRunner {
         case .moveTo:
             transfer(.move, urls: urls)
         case .terminal:
-            TerminalAction.perform(urls: urls) { [weak jobCenter] message in jobCenter?.showFailure(message) }
+            TerminalAction.perform(urls: urls, choice: PreferencesStore.shared.current.actions.terminal) { [weak jobCenter] message in jobCenter?.showFailure(message) }
         }
     }
 
+    /// Favourite folders from the settings that exist right now.
+    static func favoriteFolders(_ preferences: Preferences = PreferencesStore.shared.current) -> [URL] {
+        preferences.actions.favoriteFolders
+            .map { URL(fileURLWithPath: $0, isDirectory: true) }
+            .filter(FileTransfer.isDirectory)
+    }
+
     private func transfer(_ mode: FileTransfer.Mode, urls: [URL]) {
-        DestinationMenu.present(mode: mode) { [weak jobCenter] folder in
+        DestinationMenu.present(mode: mode, favorites: Self.favoriteFolders()) { [weak jobCenter] folder in
             jobCenter?.submit(TransferOperation(mode: mode, destination: folder), urls: urls)
         }
     }

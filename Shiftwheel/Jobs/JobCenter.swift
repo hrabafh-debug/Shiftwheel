@@ -21,6 +21,8 @@ final class JobCenter {
     }
 
     private let queue: JobQueue
+    private let resolver: OutputFolderResolver
+    private let preferences: PreferencesStore
     private let hud = ProgressHUDController()
     private let notifications = NotificationService()
     private var session = Session()
@@ -29,9 +31,18 @@ final class JobCenter {
     private static let successDuration: Duration = .seconds(4)
     private static let failureDuration: Duration = .seconds(8)
 
-    init(maxConcurrent: Int = 2) {
-        let resolver = OutputFolderResolver { folder in await FolderPicker.choose(for: folder) }
-        queue = JobQueue(maxConcurrent: maxConcurrent, resolver: resolver)
+    init(maxConcurrent: Int = 2, preferences: PreferencesStore = .shared) {
+        self.preferences = preferences
+        let resolver = OutputFolderResolver(
+            chooser: { folder in await FolderPicker.choose(for: folder) },
+            settings: { preferences.current.output },
+            asker: { await FolderPicker.chooseOutputFolder() }
+        )
+        self.resolver = resolver
+        queue = JobQueue(
+            maxConcurrent: maxConcurrent, resolver: resolver,
+            settings: { preferences.current }
+        )
         let events = queue.events
         eventTask = Task { [weak self] in
             for await event in events {
@@ -159,6 +170,7 @@ final class JobCenter {
         let finished = session
         session = Session()
         let model = hud.model
+        Task { await resolver.endBatch() }
 
         if finished.errors.isEmpty, finished.outputs.isEmpty, finished.notes.isEmpty {
             hud.hide()
@@ -176,6 +188,9 @@ final class JobCenter {
             hud.hide(after: Self.successDuration)
             JobSounds.playSuccess()
             let reveal = finished.outputs.first
+            if preferences.current.output.revealInFinder, !finished.outputs.isEmpty {
+                NSWorkspace.shared.activateFileViewerSelecting(finished.outputs)
+            }
             Task { await notifications.post(title: "Hotovo", body: name, revealing: reveal) }
         } else {
             var message = finished.errors.first?.errorDescription ?? "Něco se nepovedlo."

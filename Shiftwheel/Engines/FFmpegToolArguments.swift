@@ -74,7 +74,9 @@ enum FFmpegToolArguments {
         output: URL,
         isVideo: Bool,
         container: MediaFormat,
-        availableEncoders: Set<String> = []
+        availableEncoders: Set<String> = [],
+        options: MediaEngine.Options = .init(),
+        compression: CompressionSettings = CompressionSettings()
     ) -> FFmpegCommand {
         var arguments = [
             "-hide_banner", "-nostdin", "-nostats", "-loglevel", "error", "-progress", "pipe:1",
@@ -84,7 +86,7 @@ enum FFmpegToolArguments {
         var required: [String] = []
 
         func addVideoCodec(crf: Int) {
-            let codec = videoCodec(for: container, crf: crf)
+            let codec = videoCodec(for: container, crf: crf, x264Preset: options.videoPreset)
             arguments += codec.arguments
             required += codec.encoders
         }
@@ -108,9 +110,9 @@ enum FFmpegToolArguments {
             arguments += maps
             if isVideo {
                 arguments += ["-vf", evenSize]
-                addVideoCodec(crf: preset.videoCRF)
+                addVideoCodec(crf: compression[preset].videoCRF)
             }
-            addAudioCodec(kbps: preset.audioKbps)
+            addAudioCodec(kbps: compression[preset].audioKbps)
         case .scale(let height):
             arguments += maps + ["-vf", "scale=-2:'min(\(height),ih)'"]
             addVideoCodec(crf: 21)
@@ -123,7 +125,7 @@ enum FFmpegToolArguments {
             }
             let tempo = SpeedPreset.atempoChain(for: factor).map { "atempo=\(formatFactor($0))" }
             if !tempo.isEmpty { arguments += ["-af", tempo.joined(separator: ",")] }
-            addAudioCodec(kbps: 192)
+            addAudioCodec(kbps: options.audioBitrateKbps)
         case .orient(let orientation):
             arguments += maps + ["-vf", "\(orientation.ffmpegFilter),\(evenSize)"]
             addVideoCodec(crf: 20)
@@ -164,7 +166,9 @@ enum FFmpegToolArguments {
 
     // MARK: - Codecs per container
 
-    static func videoCodec(for container: MediaFormat, crf: Int) -> (arguments: [String], encoders: [String]) {
+    static func videoCodec(
+        for container: MediaFormat, crf: Int, x264Preset: String = "medium"
+    ) -> (arguments: [String], encoders: [String]) {
         switch container {
         case .webm:
             return (["-c:v", "libvpx-vp9", "-crf", "\(crf + 6)", "-b:v", "0", "-row-mt", "1", "-deadline", "good",
@@ -172,7 +176,7 @@ enum FFmpegToolArguments {
         case .avi:
             return (["-c:v", "mpeg4", "-q:v", "\(max(2, (crf - 17) / 2))", "-pix_fmt", "yuv420p"], ["mpeg4"])
         default:
-            return (["-c:v", "libx264", "-preset", "medium", "-crf", "\(crf)", "-pix_fmt", "yuv420p"], ["libx264"])
+            return (["-c:v", "libx264", "-preset", x264Preset, "-crf", "\(crf)", "-pix_fmt", "yuv420p"], ["libx264"])
         }
     }
 

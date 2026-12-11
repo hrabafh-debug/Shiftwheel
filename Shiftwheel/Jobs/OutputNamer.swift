@@ -10,11 +10,13 @@ enum OutputNamer {
 
     /// `attempt` 1 is the plain name, 2 gives „name 2“, and so on. A `label` (what was done: „komprimováno“) goes
     /// between the stem and the counter: `foto komprimováno 2.jpg`. The stem is shortened to keep the name legal.
+    /// `suffix` (from „Výstup“ → Pojmenování) is appended as it is, before the counter: `foto_web 2.webp`.
     static func candidateName(
-        stem: String, extension ext: String, attempt: Int, label: String = "", keepsExtensionCase: Bool = false
+        stem: String, extension ext: String, attempt: Int, label: String = "", keepsExtensionCase: Bool = false,
+        suffix: String = "", collision: CollisionStyle = .space
     ) -> String {
-        let counter = attempt <= 1 ? "" : " \(attempt)"
-        let labelPart = label.isEmpty ? "" : " " + label
+        let counter = attempt <= 1 ? "" : collision.counter(attempt)
+        let labelPart = (label.isEmpty ? "" : " " + label) + suffix
         let dotExtension = ext.isEmpty ? "" : "." + (keepsExtensionCase ? ext : ext.lowercased())
         let budget = max(maxNameBytes - dotExtension.utf8.count - counter.utf8.count - labelPart.utf8.count, 1)
         var shortened = stem
@@ -30,13 +32,16 @@ enum OutputNamer {
         extension ext: String,
         in folder: URL? = nil,
         label: String = "",
+        suffix: String = "",
+        collision: CollisionStyle = .space,
         exists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }
     ) -> URL {
         let directory = folder ?? input.deletingLastPathComponent()
         let stem = input.deletingPathExtension().lastPathComponent
         for attempt in 1...maxAttempts {
             let candidate = directory.appendingPathComponent(
-                candidateName(stem: stem, extension: ext, attempt: attempt, label: label), isDirectory: false
+                candidateName(stem: stem, extension: ext, attempt: attempt, label: label, suffix: suffix, collision: collision),
+                isDirectory: false
             )
             if !exists(candidate) { return candidate }
         }
@@ -49,22 +54,25 @@ enum OutputNamer {
     /// The caller writes into it and either `complete`s or `discard`s it in `PartialOutputs`.
     /// With `isDirectory` an empty folder is created instead (`mkdir` is just as atomic).
     static func claim(
-        for input: URL, extension ext: String, in folder: URL? = nil, isDirectory: Bool = false, label: String = ""
+        for input: URL, extension ext: String, in folder: URL? = nil, isDirectory: Bool = false, label: String = "",
+        suffix: String = "", collision: CollisionStyle = .space
     ) throws -> URL {
         try claim(
             stem: input.deletingPathExtension().lastPathComponent, extension: ext,
-            in: folder ?? input.deletingLastPathComponent(), isDirectory: isDirectory, label: label
+            in: folder ?? input.deletingLastPathComponent(), isDirectory: isDirectory, label: label,
+            suffix: suffix, collision: collision
         )
     }
 
     /// Same, for a name given as stem + extension. Copies and moves use it to keep the original's name as it is.
     static func claim(
         stem: String, extension ext: String, in directory: URL, isDirectory: Bool = false, label: String = "",
-        keepsExtensionCase: Bool = false
+        keepsExtensionCase: Bool = false, suffix: String = "", collision: CollisionStyle = .space
     ) throws -> URL {
         for attempt in 1...maxAttempts {
             let name = candidateName(
-                stem: stem, extension: ext, attempt: attempt, label: label, keepsExtensionCase: keepsExtensionCase
+                stem: stem, extension: ext, attempt: attempt, label: label, keepsExtensionCase: keepsExtensionCase,
+                suffix: suffix, collision: collision
             )
             let candidate = directory.appendingPathComponent(name, isDirectory: false)
             let created: Bool = candidate.path(percentEncoded: false).withCString { path in

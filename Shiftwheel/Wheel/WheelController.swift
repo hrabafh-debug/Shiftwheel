@@ -118,7 +118,9 @@ final class WheelController {
         let defaults = UserDefaults.standard
         let setting = defaults.string(forKey: SettingsKey.openingPage.rawValue).flatMap(OpeningPage.init) ?? .convert
         // „Převést“ is left out when nothing can be converted, so the stored page is resolved by kind, not by index.
-        let pages = WheelCatalog.pages(for: urls, availability: .current())
+        let pages = WheelCatalog.pages(
+            for: urls, availability: .current(), configuration: PreferencesStore.shared.current.wheels
+        )
         let lastUsedKind = (defaults.object(forKey: SettingsKey.lastUsedPage.rawValue) as? Int).flatMap(PageKind.init(rawValue:))
         let lastUsed = lastUsedKind.flatMap { kind in pages.firstIndex { $0.kind == kind } }
         pager = WheelPager(

@@ -37,18 +37,18 @@ enum FFmpegArguments {
         case .mp4:
             required = ["libx264"]
             arguments += ["-map", "0:v:0", "-map", "0:a?", "-vf", evenSize,
-                          "-c:v", "libx264", "-preset", "medium", "-crf", "\(options.h264CRF)", "-pix_fmt", "yuv420p",
+                          "-c:v", "libx264", "-preset", options.videoPreset, "-crf", "\(options.h264CRF)", "-pix_fmt", "yuv420p",
                           "-c:a", "aac", "-b:a", audio, "-movflags", "+faststart"]
         case .mp4HEVC:
             required = ["libx265"]
             arguments += ["-map", "0:v:0", "-map", "0:a?", "-vf", evenSize,
-                          "-c:v", "libx265", "-preset", "medium", "-crf", "\(options.hevcCRF)", "-pix_fmt", "yuv420p",
+                          "-c:v", "libx265", "-preset", options.videoPreset, "-crf", "\(options.hevcCRF)", "-pix_fmt", "yuv420p",
                           "-tag:v", "hvc1", "-x265-params", "log-level=error",
                           "-c:a", "aac", "-b:a", audio, "-movflags", "+faststart"]
         case .mov, .mkv:
             required = ["libx264"]
             arguments += ["-map", "0:v:0", "-map", "0:a?", "-vf", evenSize,
-                          "-c:v", "libx264", "-preset", "medium", "-crf", "\(options.h264CRF)", "-pix_fmt", "yuv420p",
+                          "-c:v", "libx264", "-preset", options.videoPreset, "-crf", "\(options.h264CRF)", "-pix_fmt", "yuv420p",
                           "-c:a", "aac", "-b:a", audio]
         case .webm:
             required = ["libvpx-vp9", "libopus"]

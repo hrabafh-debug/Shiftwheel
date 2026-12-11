@@ -10,6 +10,10 @@ struct JobContext: Sendable {
     let reportProgress: @Sendable (Double) -> Void
     /// A short result line for the HUD („Ušetřeno 42 %“, „Text zkopírován do schránky“); call it from any thread.
     var reportNote: @Sendable (String) -> Void = { _ in }
+    /// The three levels of „Komprimovat“.
+    var compression = CompressionSettings()
+    /// Naming and location choices of „Výstup“ (the resolver applies them; copies use the collision style).
+    var output = OutputSettings()
 
     /// `label` says what was done and lands in the file name (`foto komprimováno.jpg`).
     func claimOutput(for input: URL, extension ext: String, label: String = "") async throws -> URL {
@@ -55,6 +59,8 @@ actor JobQueue {
     private let tools: ToolLocator
     private let imageOptions: ImageEngine.Options
     private let mediaOptions: MediaEngine.Options
+    /// Live settings; read for every job so a change applies to the next one. Nil = the fixed options above.
+    private let settings: (@Sendable () -> Preferences)?
     private var maxConcurrent: Int
     private var pending: [JobSpec] = []
     private var running: [UUID: Task<Void, Never>] = [:]
@@ -64,7 +70,8 @@ actor JobQueue {
         resolver: OutputFolderResolver,
         tools: ToolLocator = ToolLocator(),
         imageOptions: ImageEngine.Options = .init(),
-        mediaOptions: MediaEngine.Options = .init()
+        mediaOptions: MediaEngine.Options = .init(),
+        settings: (@Sendable () -> Preferences)? = nil
     ) {
         (events, continuation) = AsyncStream.makeStream(of: JobEvent.self)
         self.maxConcurrent = max(maxConcurrent, 1)
@@ -72,10 +79,16 @@ actor JobQueue {
         self.tools = tools
         self.imageOptions = imageOptions
         self.mediaOptions = mediaOptions
+        self.settings = settings
     }
 
     deinit {
         continuation.finish()
+    }
+
+    /// Parallel jobs allowed right now: the user's setting, or what the queue was created with.
+    private var concurrencyLimit: Int {
+        settings.map { max($0().output.maxParallelJobs, 1) } ?? maxConcurrent
     }
 
     var runningCount: Int { running.count }
@@ -109,14 +122,19 @@ actor JobQueue {
     }
 
     private func pump() {
-        while running.count < maxConcurrent, !pending.isEmpty {
+        while running.count < concurrencyLimit, !pending.isEmpty {
             let spec = pending.removeFirst()
             continuation.yield(.started(spec))
             let continuation = continuation
+            let preferences = settings?()
             let context = JobContext(
-                resolver: resolver, tools: tools, imageOptions: imageOptions, mediaOptions: mediaOptions,
+                resolver: resolver, tools: tools,
+                imageOptions: preferences?.quality.imageOptions ?? imageOptions,
+                mediaOptions: preferences?.quality.mediaOptions ?? mediaOptions,
                 reportProgress: { continuation.yield(.progress(spec.id, min(max($0, 0), 1))) },
-                reportNote: { continuation.yield(.note(spec.id, $0)) }
+                reportNote: { continuation.yield(.note(spec.id, $0)) },
+                compression: preferences?.quality.compression ?? CompressionSettings(),
+                output: preferences?.output ?? OutputSettings()
             )
             running[spec.id] = Task.detached(priority: .userInitiated) { [weak self] in
                 let event = await Self.execute(spec, context: context)

@@ -10,6 +10,8 @@ enum MediaToolsEngine {
         destination: URL,
         isVideo: Bool,
         tools: ToolLocator,
+        options: MediaEngine.Options = .init(),
+        compression: CompressionSettings = CompressionSettings(),
         progress: @escaping @Sendable (Double) -> Void
     ) async throws {
         try Task.checkCancellation()
@@ -33,7 +35,8 @@ enum MediaToolsEngine {
             for: MediaFormat(url: input), isVideo: isVideo, compressing: compressing
         )
         let command = FFmpegToolArguments.build(
-            action, input: input, output: destination, isVideo: isVideo, container: container, availableEncoders: encoders
+            action, input: input, output: destination, isVideo: isVideo, container: container, availableEncoders: encoders,
+            options: options, compression: compression
         )
         let inputDuration = await FFmpegEngine.probeDuration(of: input, tools: tools)
         try await FFmpegEngine.run(

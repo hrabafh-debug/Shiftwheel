@@ -9,6 +9,8 @@ enum MediaEngine {
         var h264CRF = 20
         var hevcCRF = 24
         var vp9CRF = 32
+        /// x264 / x265 `-preset` (`ultrafast` … `slower`).
+        var videoPreset = "medium"
         /// AAC (and AVI's MP3) bitrate.
         var audioBitrateKbps = 192
         var opusBitrateKbps = 128

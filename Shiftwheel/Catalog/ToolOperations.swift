@@ -155,7 +155,10 @@ struct CompressOperation: Operation {
         case .image(let format):
             let target = ImageToolsEngine.outputFormat(forInput: format, availability: availability)
             output = try await context.produce(from: input, extension: target.fileExtension, label: label) { destination in
-                try await ImageToolsEngine.compress(input, to: destination, preset: preset, tools: context.tools, availability: availability)
+                try await ImageToolsEngine.compress(
+                    input, to: destination, preset: preset, tools: context.tools, availability: availability,
+                    compression: context.compression
+                )
                 try ensureSmaller(destination)
             }
         case .video, .audio:
@@ -164,7 +167,8 @@ struct CompressOperation: Operation {
             output = try await context.produce(from: input, extension: ext, label: label) { destination in
                 try await MediaToolsEngine.perform(
                     .compress(preset), input: input, destination: destination, isVideo: isVideo,
-                    tools: context.tools, progress: context.reportProgress
+                    tools: context.tools, options: context.mediaOptions, compression: context.compression,
+                    progress: context.reportProgress
                 )
                 try ensureSmaller(destination)
             }
@@ -221,7 +225,7 @@ struct ResizeOperation: Operation {
             let output = try await context.produce(from: input, extension: ext, label: action.nameLabel) { destination in
                 try await MediaToolsEngine.perform(
                     action, input: input, destination: destination, isVideo: true,
-                    tools: context.tools, progress: context.reportProgress
+                    tools: context.tools, options: context.mediaOptions, progress: context.reportProgress
                 )
             }
             return [output]
@@ -358,7 +362,7 @@ struct OrientOperation: Operation {
             output = try await context.produce(from: input, extension: ext, label: name) { destination in
                 try await MediaToolsEngine.perform(
                     .orient(orientation), input: input, destination: destination, isVideo: true,
-                    tools: context.tools, progress: context.reportProgress
+                    tools: context.tools, options: context.mediaOptions, progress: context.reportProgress
                 )
             }
         case .pdf:
@@ -427,7 +431,7 @@ struct StripMetadataOperation: Operation {
             output = try await context.produce(from: input, extension: ext, label: label) { destination in
                 try await MediaToolsEngine.perform(
                     .stripMetadata, input: input, destination: destination, isVideo: isVideo,
-                    tools: context.tools, progress: context.reportProgress
+                    tools: context.tools, options: context.mediaOptions, progress: context.reportProgress
                 )
             }
         default:
@@ -667,7 +671,7 @@ struct TrimJobOperation: Operation {
         return [try await context.produce(from: input, extension: ext, label: action.nameLabel) { destination in
             try await MediaToolsEngine.perform(
                 action, input: input, destination: destination, isVideo: isVideo,
-                tools: context.tools, progress: context.reportProgress
+                tools: context.tools, options: context.mediaOptions, progress: context.reportProgress
             )
         }]
     }
@@ -762,7 +766,7 @@ enum MediaToolOperation {
         return [try await context.produce(from: input, extension: ext, label: action.nameLabel) { destination in
             try await MediaToolsEngine.perform(
                 action, input: input, destination: destination, isVideo: isVideo,
-                tools: context.tools, progress: context.reportProgress
+                tools: context.tools, options: context.mediaOptions, progress: context.reportProgress
             )
         }]
     }

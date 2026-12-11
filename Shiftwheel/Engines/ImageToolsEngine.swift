@@ -41,13 +41,15 @@ enum ImageToolsEngine {
     // MARK: - Compress / resize / crop / rotate
 
     static func compress(
-        _ input: URL, to destination: URL, preset: CompressPreset, tools: ToolLocator, availability: ToolAvailability
+        _ input: URL, to destination: URL, preset: CompressPreset, tools: ToolLocator, availability: ToolAvailability,
+        compression: CompressionSettings = CompressionSettings()
     ) async throws {
         let loaded = try ImageEngine.load(input)
         let format = outputFormat(for: FileKind(url: input), availability: availability)
+        let values = compression[preset]
         let options = ImageEngine.Options(
-            jpegQuality: preset.jpegQuality, heicQuality: preset.heicQuality,
-            avifQuality: preset.avifQuality, webpQuality: preset.webpQuality
+            jpegQuality: values.jpegQuality, heicQuality: values.heicQuality,
+            avifQuality: values.avifQuality, webpQuality: values.webpQuality
         )
         try await ImageEngine.convert(loaded, to: format, destination: destination, options: options, tools: tools)
     }
