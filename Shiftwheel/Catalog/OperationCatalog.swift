@@ -4,6 +4,8 @@ import Foundation
 struct OfferedOperation: Sendable {
     let operation: any Operation
     let offer: OperationOffer
+    /// For an `OperationGroup`: the presets that apply to the selection (the petal opens them as a menu).
+    var children: [OfferedOperation] = []
 
     var isEnabled: Bool { offer == .enabled }
 
@@ -31,7 +33,7 @@ enum OperationCatalog {
         ConvertImageOperation(format: .avif),
         ConvertImageOperation(format: .icns),
         ConvertImageOperation(format: .ico),
-    ] + mediaOperations + documentOperations + archiveOperations
+    ] + mediaOperations + documentOperations + archiveOperations + toolOperations
 
     /// Video first (MP4 … MP3), then audio; whichever kind is dragged, only the matching ones are offered.
     static let mediaOperations: [any Operation] = [
@@ -62,7 +64,9 @@ enum OperationCatalog {
         return operations.compactMap { operation in
             guard operation.page == page else { return nil }
             let offer = operation.offer(for: kinds, availability: availability)
-            return offer == .unavailable ? nil : OfferedOperation(operation: operation, offer: offer)
+            guard offer != .unavailable else { return nil }
+            let children = (operation as? OperationGroup)?.offeredChildren(for: kinds, availability: availability) ?? []
+            return OfferedOperation(operation: operation, offer: offer, children: children)
         }
     }
 

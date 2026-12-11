@@ -15,6 +15,7 @@ final class JobCenter {
         var finished = 0
         var outputs: [URL] = []
         var errors: [JobError] = []
+        var notes: [String] = []
         var running: [Running] = []
     }
 
@@ -92,6 +93,8 @@ final class JobCenter {
             session.errors.append(error)
         case .cancelled(let id):
             jobEnded(id)
+        case .note(_, let text):
+            session.notes.append(text)
         }
         if session.total > 0, session.finished >= session.total {
             conclude()
@@ -123,19 +126,27 @@ final class JobCenter {
         }
     }
 
+    /// File name (or count) of the results plus the operations' result lines („Ušetřeno 42 %“).
+    static func successDetail(outputs: [URL], notes: [String]) -> String {
+        let note = notes.joined(separator: " · ")
+        guard !outputs.isEmpty else { return note }
+        let name = outputs.count == 1
+            ? (outputs.first?.lastPathComponent ?? "")
+            : "\(DragSummary.countText(outputs.count)) uložených vedle originálů"
+        return note.isEmpty ? name : "\(name) · \(note)"
+    }
+
     private func conclude() {
         let finished = session
         session = Session()
         let model = hud.model
 
-        if finished.errors.isEmpty, finished.outputs.isEmpty {
+        if finished.errors.isEmpty, finished.outputs.isEmpty, finished.notes.isEmpty {
             hud.hide()
             return
         }
         if finished.errors.isEmpty {
-            let name = finished.outputs.count == 1
-                ? (finished.outputs.first?.lastPathComponent ?? "")
-                : "\(DragSummary.countText(finished.outputs.count)) uložených vedle originálů"
+            let name = Self.successDetail(outputs: finished.outputs, notes: finished.notes)
             model.phase = .done
             model.title = "Hotovo"
             model.detail = name

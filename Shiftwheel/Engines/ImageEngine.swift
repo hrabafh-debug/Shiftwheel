@@ -305,7 +305,7 @@ enum ImageEngine {
         }
     }
 
-    private static func hasAlpha(_ image: CGImage) -> Bool {
+    static func hasAlpha(_ image: CGImage) -> Bool {
         switch image.alphaInfo {
         case .none, .noneSkipFirst, .noneSkipLast: false
         default: true
@@ -340,7 +340,7 @@ enum ImageEngine {
     }
 
     /// 8-bit RGB context in the given colour space (sRGB when it is missing or unsuitable for bitmaps).
-    private static func makeContext(width: Int, height: Int, space: CGColorSpace?, alpha: CGImageAlphaInfo) -> CGContext? {
+    static func makeContext(width: Int, height: Int, space: CGColorSpace?, alpha: CGImageAlphaInfo) -> CGContext? {
         let srgb = CGColorSpace(name: CGColorSpace.sRGB)
         let candidates = [space.flatMap { $0.model == .rgb ? $0 : nil }, srgb].compactMap { $0 }
         for candidate in candidates {

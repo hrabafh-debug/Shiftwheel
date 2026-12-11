@@ -13,26 +13,26 @@ actor OutputFolderResolver {
         self.chooser = chooser
     }
 
-    func claim(for input: URL, extension ext: String) async throws -> URL {
-        try await claim(for: input, extension: ext, isDirectory: false)
+    func claim(for input: URL, extension ext: String, label: String = "") async throws -> URL {
+        try await claim(for: input, extension: ext, isDirectory: false, label: label)
     }
 
     /// Creates an empty output folder named after `input` (`report.pdf` → `report`).
-    func claimFolder(for input: URL) async throws -> URL {
-        try await claim(for: input, extension: "", isDirectory: true)
+    func claimFolder(for input: URL, label: String = "") async throws -> URL {
+        try await claim(for: input, extension: "", isDirectory: true, label: label)
     }
 
-    private func claim(for input: URL, extension ext: String, isDirectory: Bool) async throws -> URL {
+    private func claim(for input: URL, extension ext: String, isDirectory: Bool, label: String) async throws -> URL {
         let natural = input.deletingLastPathComponent()
         if redirects[natural] == nil, FileManager.default.isWritableFile(atPath: natural.path(percentEncoded: false)) {
             do {
-                return try OutputNamer.claim(for: input, extension: ext, in: natural, isDirectory: isDirectory)
+                return try OutputNamer.claim(for: input, extension: ext, in: natural, isDirectory: isDirectory, label: label)
             } catch JobError.cannotWrite {
                 Log.jobs.info("Folder is not writable, asking where to save")
             }
         }
         let folder = try await redirectFolder(for: natural)
-        return try OutputNamer.claim(for: input, extension: ext, in: folder, isDirectory: isDirectory)
+        return try OutputNamer.claim(for: input, extension: ext, in: folder, isDirectory: isDirectory, label: label)
     }
 
     private func redirectFolder(for natural: URL) async throws -> URL {

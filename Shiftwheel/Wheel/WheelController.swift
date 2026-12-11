@@ -197,19 +197,31 @@ final class WheelController {
             Log.wheel.info("Copy path for \(urls.count) item(s): \(copied)")
             return copied
         case .run(let operation):
-            jobCenter.submit(operation, urls: urls)
+            launch(operation, urls: urls)
             Haptics.perform(.levelChange)
             return true
         case .more(let offers):
             // The menu is modal – show it after the drop callback has returned.
-            Task { @MainActor [jobCenter] in
-                OverflowMenu.present(offers) { operation in jobCenter.submit(operation, urls: urls) }
+            Task { @MainActor [weak self] in
+                OverflowMenu.present(offers) { operation in self?.launch(operation, urls: urls) }
             }
             return true
         case .placeholder:
             // Rejecting the drop makes the file icon slide back – nothing happened yet.
             Log.wheel.info("Action \(segment.item.label, privacy: .public) is not implemented yet")
             return false
+        }
+    }
+
+    /// Runs an operation: tools with a window open it (and queue the job when it is confirmed), the rest go straight to the queue.
+    private func launch(_ operation: any Operation, urls: [URL]) {
+        if let interactive = operation as? any InteractiveOperation {
+            // The wheel closes right after the drop; the editor window opens once that has settled.
+            Task { @MainActor [weak self] in
+                interactive.openEditor(for: urls) { job, jobURLs in self?.launch(job, urls: jobURLs) }
+            }
+        } else {
+            jobCenter.submit(operation, urls: urls)
         }
     }
 

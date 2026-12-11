@@ -63,7 +63,12 @@ enum WheelCatalog {
         if !convert.isEmpty {
             pages.append(WheelPage(kind: .convert, segments: segments(for: convert)))
         }
-        pages.append(contentsOf: placeholderPages.filter { $0.kind != .convert })
+        // „Nástroje“ is left out, like „Převést“, when no tool applies to the selection (an archive, a folder…).
+        let tools = OperationCatalog.offers(for: kinds, page: .tools, availability: availability)
+        if !tools.isEmpty {
+            pages.append(WheelPage(kind: .tools, segments: segments(for: tools)))
+        }
+        pages.append(contentsOf: placeholderPages.filter { $0.kind == .actions })
         return pages
     }
 
@@ -72,7 +77,9 @@ enum WheelCatalog {
         var segments = visible.map { offered -> WheelSegment in
             let operation = offered.operation
             let item = WheelDisplayItem(operation.label, symbol: operation.symbol, id: operation.id, isEnabled: offered.isEnabled)
-            return WheelSegment(item: item, action: .run(operation), hint: offered.disabledHint ?? operation.hint)
+            // A group opens its presets as a menu after the drop.
+            let action: WheelAction = offered.children.isEmpty ? .run(operation) : .more(offered.children)
+            return WheelSegment(item: item, action: action, hint: offered.disabledHint ?? operation.hint)
         }
         if !overflow.isEmpty {
             let item = WheelDisplayItem("DALŠÍ…", symbol: "ellipsis", id: WheelAction.moreID)

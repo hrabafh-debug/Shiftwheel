@@ -8,14 +8,17 @@ struct JobContext: Sendable {
     let mediaOptions: MediaEngine.Options
     /// 0…1; call it from any thread.
     let reportProgress: @Sendable (Double) -> Void
+    /// A short result line for the HUD („Ušetřeno 42 %“, „Text zkopírován do schránky“); call it from any thread.
+    var reportNote: @Sendable (String) -> Void = { _ in }
 
-    func claimOutput(for input: URL, extension ext: String) async throws -> URL {
-        try await resolver.claim(for: input, extension: ext)
+    /// `label` says what was done and lands in the file name (`foto komprimováno.jpg`).
+    func claimOutput(for input: URL, extension ext: String, label: String = "") async throws -> URL {
+        try await resolver.claim(for: input, extension: ext, label: label)
     }
 
     /// Empty folder for results made of several files (PDF pages, an extracted archive).
-    func claimFolder(for input: URL) async throws -> URL {
-        try await resolver.claimFolder(for: input)
+    func claimFolder(for input: URL, label: String = "") async throws -> URL {
+        try await resolver.claimFolder(for: input, label: label)
     }
 
     func completeOutput(_ url: URL) { PartialOutputs.shared.complete(url) }
@@ -39,6 +42,8 @@ enum JobEvent: Sendable {
     case finished(UUID, [URL])
     case failed(UUID, JobError)
     case cancelled(UUID)
+    /// A result line from an operation (see `JobContext.reportNote`).
+    case note(UUID, String)
 }
 
 /// Runs jobs with at most `maxConcurrent` in parallel. Every job can be cancelled; events are delivered on `events`.
@@ -110,7 +115,8 @@ actor JobQueue {
             let continuation = continuation
             let context = JobContext(
                 resolver: resolver, tools: tools, imageOptions: imageOptions, mediaOptions: mediaOptions,
-                reportProgress: { continuation.yield(.progress(spec.id, min(max($0, 0), 1))) }
+                reportProgress: { continuation.yield(.progress(spec.id, min(max($0, 0), 1))) },
+                reportNote: { continuation.yield(.note(spec.id, $0)) }
             )
             running[spec.id] = Task.detached(priority: .userInitiated) { [weak self] in
                 let event = await Self.execute(spec, context: context)

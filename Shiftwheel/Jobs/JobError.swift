@@ -25,6 +25,11 @@ enum JobError: Error, LocalizedError, Sendable, Equatable {
     case cannotExtract
     case unsafeArchive
     case notAFile
+    /// Nothing to do for this file; the associated text is the (Czech) explanation shown to the user.
+    case notApplicable(String)
+    case noSubject
+    case noRecognizedText
+    case noQRCode
     case unknown(String)
 
     var errorDescription: String? {
@@ -49,6 +54,10 @@ enum JobError: Error, LocalizedError, Sendable, Equatable {
         case .cannotExtract: "Archiv se nepodařilo rozbalit. Je poškozený nebo ve formátu, který systém neumí."
         case .unsafeArchive: "Archiv obsahuje cesty mimo cílovou složku, proto ho nerozbaluju."
         case .notAFile: "Tohle jde zabalit jen jako ZIP nebo TAR – GZ umí jen jednotlivé soubory."
+        case .notApplicable(let reason): reason
+        case .noSubject: "Nenašel jsem na obrázku žádný předmět v popředí."
+        case .noRecognizedText: "Na obrázku jsem nenašel žádný text."
+        case .noQRCode: "Na obrázku jsem nenašel žádný QR kód."
         case .unknown: "Něco se nepovedlo."
         }
     }
@@ -58,7 +67,7 @@ enum JobError: Error, LocalizedError, Sendable, Equatable {
         case .toolFailed(let tool, let detail): "\(tool.executableName): \(detail)"
         case .writeFailed(let code): "write failed, errno \(code)"
         case .conversionFailed(let tool, let detail): "\(tool): \(detail)"
-        case .unknown(let detail), .cannotEncode(let detail), .encoderMissing(let detail): detail
+        case .unknown(let detail), .cannotEncode(let detail), .encoderMissing(let detail), .notApplicable(let detail): detail
         default: String(describing: self)
         }
     }

@@ -23,13 +23,26 @@ enum OverflowMenu {
         let menu = NSMenu(title: "Další možnosti")
         menu.autoenablesItems = false
         for offered in offers {
-            let operation = offered.operation
-            let title = offered.isEnabled ? operation.hint : "\(operation.hint) – \(offered.disabledHint ?? "nedostupné")"
-            let item = ClosureMenuItem(title: title) { onSelect(operation) }
-            item.isEnabled = offered.isEnabled
-            menu.addItem(item)
+            menu.addItem(item(for: offered, onSelect: onSelect))
         }
         NSApp.activate()
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
+
+    private static func item(for offered: OfferedOperation, onSelect: @escaping (any Operation) -> Void) -> NSMenuItem {
+        let operation = offered.operation
+        // A group inside „Další…“ becomes a submenu of its presets.
+        if !offered.children.isEmpty {
+            let parent = NSMenuItem(title: operation.hint, action: nil, keyEquivalent: "")
+            let submenu = NSMenu(title: operation.hint)
+            submenu.autoenablesItems = false
+            offered.children.forEach { submenu.addItem(item(for: $0, onSelect: onSelect)) }
+            parent.submenu = submenu
+            return parent
+        }
+        let title = offered.isEnabled ? operation.hint : "\(operation.hint) – \(offered.disabledHint ?? "nedostupné")"
+        let item = ClosureMenuItem(title: title) { onSelect(operation) }
+        item.isEnabled = offered.isEnabled
+        return item
     }
 }

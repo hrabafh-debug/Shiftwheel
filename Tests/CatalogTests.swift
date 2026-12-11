@@ -116,9 +116,9 @@ struct OperationCatalogTests {
 
     @Test func convertPageIsSkippedForUnsupportedTypes() {
         let pages = WheelCatalog.pages(forKinds: [], availability: everything)
-        #expect(pages.map(\.kind) == [.tools, .actions])
-        // Unknown files can at least be packed, so they keep the Převést page.
-        #expect(WheelCatalog.pages(forKinds: [.other], availability: everything).map(\.kind) == [.convert, .tools, .actions])
+        #expect(pages.map(\.kind) == [.actions])
+        // Unknown files can at least be packed, so they keep the Převést page. No tool applies to them.
+        #expect(WheelCatalog.pages(forKinds: [.other], availability: everything).map(\.kind) == [.convert, .actions])
         let withImages = WheelCatalog.pages(forKinds: [.image(.heic)], availability: everything)
         #expect(withImages.map(\.kind) == [.convert, .tools, .actions])
     }

@@ -181,13 +181,24 @@ enum FFmpegEngine {
         let command = FFmpegArguments.build(
             input: input, output: destination, target: target, options: options, availableEncoders: encoders
         )
+        var duration = await probeDuration(of: input, tools: tools)
+        if let limit = command.durationLimit { duration = duration.map { min($0, limit) } ?? limit }
+        try await run(command, ffmpeg: ffmpeg, encoders: encoders, expectedDuration: duration, progress: progress)
+    }
+
+    /// Runs a prepared command: checks the encoders it needs, streams `-progress` into `progress` (scaled by
+    /// `expectedDuration` seconds of output) and maps a failure to a user-facing error.
+    static func run(
+        _ command: FFmpegCommand,
+        ffmpeg: URL,
+        encoders: Set<String>,
+        expectedDuration: Double?,
+        progress: @escaping @Sendable (Double) -> Void
+    ) async throws {
         if let missing = command.requiredEncoders.first(where: { !encoders.contains($0) }) {
             throw JobError.encoderMissing(missing)
         }
-
-        var duration = await probeDuration(of: input, tools: tools)
-        if let limit = command.durationLimit { duration = duration.map { min($0, limit) } ?? limit }
-        let parser = OSAllocatedUnfairLock(initialState: FFmpegProgressParser(duration: duration))
+        let parser = OSAllocatedUnfairLock(initialState: FFmpegProgressParser(duration: expectedDuration))
 
         let result = try await ProcessRunner.run(executable: ffmpeg, arguments: command.arguments) { line in
             if let fraction = parser.withLock({ $0.consume(line) }) { progress(fraction) }

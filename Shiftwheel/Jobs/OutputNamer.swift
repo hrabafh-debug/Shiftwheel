@@ -8,16 +8,18 @@ enum OutputNamer {
     static let maxNameBytes = 255
     private static let maxAttempts = 10_000
 
-    /// `attempt` 1 is the plain name, 2 gives „name 2“, and so on. The stem is shortened to keep the name legal.
-    static func candidateName(stem: String, extension ext: String, attempt: Int) -> String {
-        let suffix = attempt <= 1 ? "" : " \(attempt)"
+    /// `attempt` 1 is the plain name, 2 gives „name 2“, and so on. A `label` (what was done: „komprimováno“) goes
+    /// between the stem and the counter: `foto komprimováno 2.jpg`. The stem is shortened to keep the name legal.
+    static func candidateName(stem: String, extension ext: String, attempt: Int, label: String = "") -> String {
+        let counter = attempt <= 1 ? "" : " \(attempt)"
+        let labelPart = label.isEmpty ? "" : " " + label
         let dotExtension = ext.isEmpty ? "" : "." + ext.lowercased()
-        let budget = max(maxNameBytes - dotExtension.utf8.count - suffix.utf8.count, 1)
+        let budget = max(maxNameBytes - dotExtension.utf8.count - counter.utf8.count - labelPart.utf8.count, 1)
         var shortened = stem
         while shortened.utf8.count > budget, !shortened.isEmpty {
             shortened.removeLast()
         }
-        return shortened + suffix + dotExtension
+        return shortened + labelPart + counter + dotExtension
     }
 
     /// First free name according to `exists` (pure; used by tests and as a preview).
@@ -25,13 +27,14 @@ enum OutputNamer {
         for input: URL,
         extension ext: String,
         in folder: URL? = nil,
+        label: String = "",
         exists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }
     ) -> URL {
         let directory = folder ?? input.deletingLastPathComponent()
         let stem = input.deletingPathExtension().lastPathComponent
         for attempt in 1...maxAttempts {
             let candidate = directory.appendingPathComponent(
-                candidateName(stem: stem, extension: ext, attempt: attempt), isDirectory: false
+                candidateName(stem: stem, extension: ext, attempt: attempt, label: label), isDirectory: false
             )
             if !exists(candidate) { return candidate }
         }
@@ -43,12 +46,14 @@ enum OutputNamer {
     /// Atomically creates the (empty) output file with `O_EXCL`, so two parallel jobs can never pick the same name.
     /// The caller writes into it and either `complete`s or `discard`s it in `PartialOutputs`.
     /// With `isDirectory` an empty folder is created instead (`mkdir` is just as atomic).
-    static func claim(for input: URL, extension ext: String, in folder: URL? = nil, isDirectory: Bool = false) throws -> URL {
+    static func claim(
+        for input: URL, extension ext: String, in folder: URL? = nil, isDirectory: Bool = false, label: String = ""
+    ) throws -> URL {
         let directory = folder ?? input.deletingLastPathComponent()
         let stem = input.deletingPathExtension().lastPathComponent
         for attempt in 1...maxAttempts {
             let candidate = directory.appendingPathComponent(
-                candidateName(stem: stem, extension: ext, attempt: attempt), isDirectory: false
+                candidateName(stem: stem, extension: ext, attempt: attempt, label: label), isDirectory: false
             )
             let created: Bool = candidate.path(percentEncoded: false).withCString { path in
                 if isDirectory { return mkdir(path, 0o755) == 0 }
