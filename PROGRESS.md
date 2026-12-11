@@ -208,10 +208,57 @@ Známá omezení:
 - Nastavení DPI renderu PDF (teď 300) a kvality zatím není v UI (fáze 8). PDF → ICNS (stránka se roztáhne na 1024 px čtverec) v testu skončilo
   `cannotEncode` – chování ImageEngine z fáze 3, nezkoumáno.
 
+## Fáze 6: Stránka „Nástroje“ ✅ (11. 12. 2026)
+
+Stránka ukazuje jen to, co sedí na přetažené soubory (u výběru víc typů průnik); když nesedí nic, stránka v kolečku není.
+Dílky s variantami (KOMPRESE, ROZMĚR, OŘEZ, RYCHLOST, OTOČIT, ČÍST) otevřou nabídku. Výstup je vždy nový soubor vedle originálu
+s popisem v názvu (`foto komprimováno.jpg`, `klip zkráceno.mp4`), originál se nepřepisuje ani nemaže.
+
+| Nástroj | Typy | Čím |
+|---|---|---|
+| Komprese (Malý soubor / Vyvážená / Vysoká kvalita) | JPG, HEIC, AVIF, WEBP, video, audio, PDF | ImageIO, cwebp, ffmpeg, PDFKit + Quartz filtr |
+| Rozměr (75/50/25 %, 3840/1920/1280/800 px; video 1080/720/480/360 p, nikdy nezvětšuje) | obrázky, video | ImageIO, ffmpeg |
+| Ořez (1:1, 4:3, 3:2, 16:9 na střed + okno pro ruční výřez) | obrázky | CoreGraphics |
+| Zkrátit (okno s přehrávačem; volitelně rychle bez překódování) | video, audio | AVKit, ffmpeg |
+| Rychlost 0,5× – 4× | video, audio | ffmpeg (`setpts`, `atempo`) |
+| Otočit / zrcadlit (PDF jen otočit) | obrázky, video, PDF | CoreGraphics, ffmpeg, PDFKit |
+| Ztlumit, Hlasitost (`loudnorm`) | video (hlasitost i audio) | ffmpeg |
+| Rozdělit, Sloučit (podle názvů, přirozené řazení), Stránky (okno: přeřadit, smazat, otočit) | PDF | PDFKit |
+| Odstranit pozadí → PNG | obrázky | Vision `VNGenerateForegroundInstanceMaskRequest` |
+| Číst text (OCR) / QR kód → schránka | obrázky | Vision |
+| QR kód z textu (max 1500 znaků) | TXT, MD | CoreImage |
+| Anotace (začernit, rámeček, šipka, text) | obrázky | vlastní okno, CoreGraphics; výstup bez metadat |
+| Odstranit metadata (GPS, EXIF, název, autor) | obrázky, video, audio, PDF | ImageIO, ffmpeg bez překódování, PDFKit |
+
+- Nástroje sdílejí se zbytkem aplikace `Operation`/`OperationCatalog`/`JobQueue`/`OutputNamer`. Nové: `OperationGroup` (dílek s podnabídkou),
+  `InteractiveOperation` (nejdřív otevře okno, po potvrzení zařadí úlohu), `JobContext.reportNote` (HUD: „Ušetřeno 42 %“, „Text zkopírován“).
+- Komprese, která by soubor nezmenšila, nic nevytvoří a řekne to. WAV/AIFF/FLAC se komprimuje do M4A.
+- PDF komprese překóduje vložené obrázky do JPEG a omezí jejich delší stranu (3000 / 1600 / 1000 px). Volby PDFKitu
+  `saveImagesAsJPEG` a `optimizeImagesForScreen` soubor nezmenšily vůbec (změřeno), proto vlastní Quartz filtr.
+- Velikost souboru čti přes `FileManager`, ne přes `URL.resourceValues` (cachuje hodnotu z doby, kdy byl výstup prázdný).
+- Nic dalšího se neinstalovalo; `exiftool` se nepoužívá.
+- Testy: 339 celkem zelených. Nové `Tests/ToolLogicTests.swift` (presety, geometrie ořezu, plán stránek, argumenty ffmpeg, názvy,
+  nabídky) a `Tests/ToolEngineTests.swift` (skutečné operace na malých vygenerovaných souborech, včetně OCR, QR a zrušení).
+- Okna (zkrátit, ořez, stránky, anotace) a nové dílky v kolečku **ještě nikdo naživo nezkoušel** – testy pokrývají jen logiku a zpracování.
+
+Zbývá z `PROMPT.md` (neimplementováno):
+- Zobrazení metadat (je jen odstranění).
+- Komprese PNG, GIF, TIFF.
+- OCR naskenovaných PDF (OCR umí jen obrázky).
+- Koláž z více obrázků.
+- Anotace/začernění v PDF.
+- Zadání rozsahů stránek textem (`PagePlan.parseRanges` existuje a je otestované, ale nemá UI).
+
+Známá omezení:
+- Silnější komprese PDF může u skenů viditelně rozmazat drobný text.
+- Rychlé zkrácení bez překódování řeže na klíčových snímcích, začátek se tak může o pár sekund lišit.
+
 ## Další kroky
 
 - Ruční ověření gesta a převodu (Finder, plocha, jiné aplikace; Shift před/po začátku tažení; Q/E/Esc; fullscreen Space;
   2. monitor) a doladění podle pocitu.
 - Ruční ověření převodu videa/audia (MOV→MP4, MKV→MP4, video→MP3, audio→M4A, zrušení z HUD, bez ffmpeg v PATH).
 - Ruční ověření fáze 5 (PDF → obrázky/TXT, DOCX/MD → PDF, ZIP z Finderu → rozbalit, složka → ZIP, víc souborů → Archiv.zip, šedé dílky u XLSX/PPTX).
-- **Fáze 6+** viz `PROMPT.md` sekce 7 (nástroje: komprese, resize, metadata, PDF split/merge…).
+- Ruční ověření fáze 6: stránka Nástroje (Q/E) u obrázku, videa a PDF; podnabídky; všechna čtyři okna (zkrátit, ořez, stránky,
+  anotace); OCR → schránka; odstranění pozadí na reálné fotce.
+- **Fáze 7+** viz `PROMPT.md` sekce 7. Známá chyba pro fázi 9: systémové notifikace se neukazují (oprávnění zamítnuto).
