@@ -293,8 +293,63 @@ jsem nezkoušel – testy pokrývají logiku, ne UI. Ruční scénáře jsou v �
 Známá omezení:
 - Kopie přes `ditto` nehlásí průběh (HUD je neurčitý); zrušení funguje.
 - Táhnutí z připnutého okna jen kopíruje / odkazuje (nikdy nepřesune originál); kolečko z něj neotevřeš (tažení z vlastní aplikace globální monitor nevidí).
-- „Oblíbené“ složky jsou zatím jen naposledy použité + Plocha / Dokumenty / Stažené; vlastní seznam a volba jiného terminálu (iTerm…) patří do nastavení (fáze 8).
+- „Oblíbené“ složky a volba terminálu jsou ve fázi 8 v nastavení (panel Akce).
 - Plocha / Dokumenty / Stažené jako cíl vyvolá při prvním použití systémový dotaz na přístup ke složce.
+
+## Fáze 8: Nastavení do detailu ✅ (11. 12. 2026)
+
+Panely „Kolečka“, „Kvalita“, „Výstup“ jsou hotové (už žádný `ComingSoonPane` v postranním panelu) a přibyl panel „Akce“.
+Všechno jde přes jednu Codable hodnotu `Preferences` (`App/Preferences.swift`) uloženou jako JSON pod klíčem `preferences`
+v UserDefaults; jednoduché přepínače z fází 1–2 (zvuk, haptika, velikost, otevírací stránka…) zůstaly v `SettingsKey`.
+
+**Úložiště** (`PreferencesStore`, thread-safe, čte ho i `JobQueue`; `PreferencesModel` je jeho `@Observable` tvář pro SwiftUI)
+- Verze (`Preferences.currentVersion = 1`) + `migrate`; data bez verze (před fází 8) se berou jako verze 0 a povýší se.
+  Data z **novější** verze nebo nečitelná/poškozená data → výchozí hodnoty (do logu, nikdy pád). Chybějící nebo špatně typované pole
+  spadne jen samo na výchozí hodnotu (`lenient`), zbytek se zachová. Čísla se ořezávají do platných rozsahů (`sanitized`),
+  přípona názvu nesmí obsahovat `/` `:` ani řídicí znaky (max. 40 znaků), oblíbené složky jsou absolutní, bez duplicit, max. 12.
+- Změna v nastavení platí pro **další úlohu / další tažení**: fronta čte `PreferencesStore.current` při spuštění každé úlohy,
+  kolečko při otevření.
+
+**Kolečka** (`Wheel/WheelConfiguration.swift`, `App/Settings/WheelsSettingsPane.swift`)
+- Typy souborů: Obrázky (vč. RAW/SVG), Video, Zvuk, PDF, Dokumenty a tabulky, Archivy, Složky, Ostatní; pro každý a každou stránku
+  (Převést / Nástroje / Akce) seznam dílků s přetažením (pořadí) a přepínačem (skrýt), živý náhled `WheelDiscView`,
+  „Obnovit tuhle stránku / celý typ / všechna kolečka“. Ukládají se jen odchylky od výchozího pořadí (shodné s výchozím se zahodí).
+- Dílky se řadí podle `Operation.id` / `FileAction`; dílek, který v uloženém pořadí není (nový po aktualizaci), jde na konec ve výchozím pořadí.
+  Skrytý dílek není ani pod „DALŠÍ…“. Více typů najednou: skrývá se, co skrývá kterýkoli typ, pořadí je z prvního typu s vlastním pořadím.
+  Když by skrytí nechalo kolečko bez jediné stránky, použije se výchozí nabídka (kolečko nikdy není prázdné).
+  Seznam v nastavení ukazuje všechny dílky typu (i ty, které by teď zešedly kvůli chybějícímu nástroji).
+- `WheelCatalog.pages(forKinds:availability:configuration:)` – `WheelController` předává uloženou konfiguraci při každém otevření.
+
+**Kvalita** (`QualitySettings` → `ImageEngine.Options` / `MediaEngine.Options` v `JobContext`)
+- JPEG / HEIC / AVIF / WebP kvalita; video CRF (H.264, HEVC, VP9) a rychlost x264/x265 (`videoPreset`, nově v `MediaEngine.Options`);
+  datový tok AAC a Opus, VBR třída MP3; GIF: fps, max. šířka, max. délka; PDF → obrázky dpi (`ImageEngine.Options.pdfRenderDPI`,
+  `renderPDFPage(_:number:dpi:)`, `load(_:pdfDPI:)`); tři úrovně komprese (`CompressionSettings`: JPEG/HEIC/AVIF/WebP kvalita, video CRF,
+  zvuk kb/s) – používají je Komprimovat u obrázků i videa/audia (`FFmpegToolArguments.build(… options:, compression:)`).
+  Rychlost videa používá datový tok zvuku z nastavení, ostatní nástroje preset kódování. PDF komprese má pevné úrovně.
+
+**Výstup** (`OutputSettings`, `OutputFolderResolver`, `OutputNamer`)
+- Kam: vedle originálu (výchozí) / pevná složka (neexistující nebo read-only → zpět vedle originálu, do logu) / zeptat se vždy
+  (jednou za dávku, `OutputFolderResolver.endBatch()` volá `JobCenter` po dokončení; zrušení dialogu zruší celou dávku bez dalšího ptaní).
+  Read-only složka dál spouští „Uložit sem“ jako dřív.
+- Pojmenování: přípona (`foto.png` → `foto_web.webp`, jen u převodů; nástroje mají vlastní popis `komprimováno`) a styl kolizí
+  (`foto 2`, `foto (2)`, `foto-2`, `foto_2`; platí i pro Kopírovat/Přesunout) s živou ukázkou.
+- Ukázat výsledek ve Finderu po dávce (vypnuto), počet souběžných úloh 1–8 (výchozí 2; `JobQueue` ho čte živě).
+
+**Akce**: oblíbené složky (přidat, odebrat, přetáhnout pořadí) – v menu po KOPÍROVAT/PŘESUNOUT jako první sekce s hvězdičkou;
+výběr terminálu Terminál / iTerm / Ghostty (nabízí se instalované; chybí-li vybraný, otevře se Terminál).
+
+Testy: 454 celkem zelených. Nový `Tests/PreferencesTests.swift` (60): kódování/dekódování, migrace nezverzovaných dat, data z budoucnosti,
+poškozené a špatně typované hodnoty, ořezání rozsahů, perzistence v izolovaném UserDefaults, konfigurace kolečka (pořadí, skrytí, neznámá id,
+smíšený výběr, reset, nikdy prázdné kolečko, skrytí pod „DALŠÍ…“, seznam v nastavení vs. katalog), enginy (kvalita JPEG mění velikost,
+dpi PDF mění pixely, argumenty ffmpeg – preset/CRF/bitrate/GIF, předvolby komprese u obrázku i ffmpegu), výstup (přípona, styl kolizí,
+pevná složka, zeptat se jednou za dávku, zrušení), fronta čte živé nastavení a limit souběžnosti, terminál a oblíbené složky.
+
+**Neověřeno živě**: vzhled a chování panelů v běžící aplikaci jsem jen prošel; gesto s upravenou konfigurací kolečka nezkoušeno.
+
+Není hotové (mimo rozsah fáze 8):
+- Přemapování kláves (Shift/Command/Control pro jednotlivé stránky, jako u Tangerine) – `REFERENCE.md` ho zmiňuje, ve fázích není.
+- Nastavení rozsahu stránek PDF textem, zobrazení metadat, komprese PNG/GIF/TIFF, OCR skenovaných PDF (viz fáze 6).
+- Úroveň komprese PDF (světlá / vyvážená / silná) zatím nemá nastavitelné hodnoty.
 
 ## Další kroky
 
@@ -307,4 +362,6 @@ Známá omezení:
 - Ruční ověření fáze 7: na stránce Akce (Q/E) – KOPÍROVAT a PŘESUNOUT na soubor i složku (menu, výběr složky, kolize jmen, zrušení z HUD,
   přesun na jiný disk), PŘIPNOUT (jeden i víc souborů, přetažení ven do Finderu / Mailu, ✕, přesouvání za záhlaví, fullscreen Space),
   AIRDROP (okno s okolními zařízeními), TERMINÁL (soubor, složka, `.app`, víc položek z různých složek).
-- **Fáze 8+** viz `PROMPT.md` sekce 7. Známá chyba pro fázi 9: systémové notifikace se neukazují (oprávnění zamítnuto).
+- Ruční ověření fáze 8: Nastavení → Kolečka (přetáhnout/skrýt dílek, náhled, reset; pak tažení souboru s Shiftem), Kvalita (např. JPEG 40 % → menší soubor),
+  Výstup (pevná složka, přípona, zeptat se vždy, ukázat ve Finderu), Akce (oblíbená složka v menu KOPÍROVAT, iTerm/Ghostty).
+- **Fáze 9** viz `PROMPT.md` sekce 7. Známá chyba pro fázi 9: systémové notifikace se neukazují (oprávnění zamítnuto).
