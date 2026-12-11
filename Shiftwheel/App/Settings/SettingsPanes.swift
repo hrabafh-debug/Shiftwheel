@@ -21,6 +21,10 @@ struct GeneralSettingsPane: View {
                     Text(launchError)
                         .font(.caption)
                         .foregroundStyle(.red)
+                } else if let hint = LaunchAtLogin.hint {
+                    Text(hint)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
 

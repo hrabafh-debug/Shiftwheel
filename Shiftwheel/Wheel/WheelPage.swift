@@ -66,7 +66,7 @@ enum WheelCatalog {
     static func pages(
         for urls: [URL], availability: ToolAvailability, configuration: WheelConfiguration = WheelConfiguration()
     ) -> [WheelPage] {
-        pages(forKinds: urls.map(FileKind.init(url:)), availability: availability, configuration: configuration)
+        pages(forKinds: FileKind.kinds(for: urls), availability: availability, configuration: configuration)
     }
 
     static func pages(

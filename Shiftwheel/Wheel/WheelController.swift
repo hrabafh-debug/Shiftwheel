@@ -46,6 +46,21 @@ final class WheelController {
         keyMonitor.onWheelKey = { [weak self] key in self?.handle(key) }
         permission.onTrustChange = { [weak self] trusted in self?.updateKeyMonitor(trusted: trusted) }
         updateKeyMonitor(trusted: permission.isTrusted)
+        observeSystemChanges()
+    }
+
+    /// A display being plugged in / out or the Mac going to sleep invalidates the wheel's position – close it.
+    private func observeSystemChanges() {
+        let close: @Sendable (Notification) -> Void = { [weak self] note in
+            let reason = note.name.rawValue
+            Task { @MainActor in self?.close(reason: reason) }
+        }
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main, using: close
+        )
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main, using: close)
+        }
     }
 
     private func updateKeyMonitor(trusted: Bool) {

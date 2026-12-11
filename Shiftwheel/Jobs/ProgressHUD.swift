@@ -26,6 +26,7 @@ private struct ProgressHUDView: View {
         HStack(alignment: .top, spacing: 12) {
             icon
                 .frame(width: 24, height: 24)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(model.title)
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
@@ -100,9 +101,29 @@ private struct ProgressHUDView: View {
             }
             .frame(height: 4)
             .animation(.easeOut(duration: 0.2), value: fraction)
+            .accessibilityElement()
+            .accessibilityLabel("Průběh")
+            .accessibilityValue("\(Int((fraction * 100).rounded())) %")
         } else {
             ProgressView().progressViewStyle(.linear).tint(Theme.accent)
+                .accessibilityLabel("Průběh")
         }
+    }
+}
+
+/// Speaks a message through VoiceOver; the HUD never takes focus, so nothing else would announce it.
+@MainActor
+enum AccessibilityAnnouncer {
+    static func announce(_ message: String) {
+        guard NSWorkspace.shared.isVoiceOverEnabled else { return }
+        NSAccessibility.post(
+            element: NSApp as Any,
+            notification: .announcementRequested,
+            userInfo: [
+                .announcement: message,
+                .priority: NSAccessibilityPriorityLevel.high.rawValue,
+            ]
+        )
     }
 }
 

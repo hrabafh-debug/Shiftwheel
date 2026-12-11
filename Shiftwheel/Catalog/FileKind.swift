@@ -96,4 +96,24 @@ enum FileKind: Hashable, Sendable {
             fileName: resolved.lastPathComponent
         )
     }
+
+    /// Selections above this size are classified once per extension instead of once per file.
+    static let perExtensionThreshold = 64
+
+    /// Kinds for a whole selection. A huge selection (thousands of files) would otherwise cost one symlink
+    /// resolution and one UTType lookup per file on the main thread, long before the wheel can open.
+    /// Beyond `perExtensionThreshold` items, files with an extension share one lookup per extension;
+    /// folders and extension-less items are always classified individually.
+    static func kinds(for urls: [URL]) -> [FileKind] {
+        guard urls.count > perExtensionThreshold else { return urls.map(FileKind.init(url:)) }
+        var byExtension: [String: FileKind] = [:]
+        return urls.map { url in
+            let ext = url.pathExtension.lowercased()
+            guard !ext.isEmpty, !url.hasDirectoryPath else { return FileKind(url: url) }
+            if let known = byExtension[ext] { return known }
+            let kind = FileKind(url: url)
+            byExtension[ext] = kind
+            return kind
+        }
+    }
 }

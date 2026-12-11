@@ -87,6 +87,7 @@ final class JobCenter {
     /// the HUD belongs to them, so only the notification is posted.
     func showFailure(_ message: String) {
         JobSounds.playFailure()
+        AccessibilityAnnouncer.announce("Nepovedlo se. \(message)")
         Task { await notifications.post(title: "Nepovedlo se", body: message, revealing: nil) }
         guard session.total == 0 else { return }
         let model = hud.model
@@ -191,6 +192,7 @@ final class JobCenter {
             hud.show()
             hud.hide(after: Self.successDuration)
             JobSounds.playSuccess()
+            AccessibilityAnnouncer.announce("Hotovo. \(name)")
             let reveal = finished.outputs.first
             if preferences.current.output.revealInFinder, !finished.outputs.isEmpty {
                 NSWorkspace.shared.activateFileViewerSelecting(finished.outputs)
@@ -207,6 +209,7 @@ final class JobCenter {
             hud.show()
             hud.hide(after: Self.failureDuration)
             JobSounds.playFailure()
+            AccessibilityAnnouncer.announce("Nepovedlo se. \(message)")
             let reveal = finished.outputs.first
             Task { await notifications.post(title: "Nepovedlo se", body: message, revealing: reveal) }
         }

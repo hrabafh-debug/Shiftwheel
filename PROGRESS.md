@@ -351,6 +351,61 @@ Není hotové (mimo rozsah fáze 8):
 - Nastavení rozsahu stránek PDF textem, zobrazení metadat, komprese PNG/GIF/TIFF, OCR skenovaných PDF (viz fáze 6).
 - Úroveň komprese PDF (světlá / vyvážená / silná) zatím nemá nastavitelné hodnoty.
 
+## Fáze 9: Závěrečné ladění ✅ (11. 12. 2026)
+
+**Oznámení.** Příčina: macOS má pro `app.shiftwheel.Shiftwheel` uložený stav „zamítnuto“ (z dřívějších spuštění s ad-hoc podpisem) –
+`notificationSettings()` vrací `denied` a systém už okno s dotazem nikdy neukáže, `requestAuthorization` pak končí chybou
+„Notifications are not allowed“. Stálý podpis na tom nic nemění, tuhle volbu může vrátit jen uživatel.
+Oprava: `NotificationPermission` (`Jobs/NotificationPermission.swift`, `NotificationState` je čistá mapa stavů) čte stav bez dotazu,
+při prvním spuštění (stav „neurčeno“) požádá o povolení po `NSApp.activate()` (agent bez okna jinak dotaz může schovat), a v
+Nastavení → Oprávnění je nový řádek **Oznámení**: stav, „Povolit…“, „Zkušební oznámení“ a při zamítnutí „Otevřít Nastavení systému“
+(přímo Oznámení). Bez povolení se jen přeskočí banner; okno s průběhem (HUD), zvuk a haptika fungují vždy.
+Pro tenhle Mac: Nastavení systému → Oznámení → Shiftwheel → Povolit oznámení.
+
+**Ikona.** Originální ikona (osm lístků, oranžový zvýrazněný, tmavý podklad dle `Theme`) a menu bar šablona (osm lístků, `template`) se
+generují skriptem `scripts/make-icons.swift` (`make icons`) do `Shiftwheel/Assets.xcassets` (`AppIcon` všech velikostí macOS, `MenuBarIcon`).
+Menu bar používá `Image("MenuBarIcon")` místo SF symbolu.
+
+**Release a instalace.** `make release` (Release konfigurace, podpis lokální identitou, kontrola `codesign --verify`), `make install`
+(Release → `/Applications/Shiftwheel.app`, spustí ho; **nespouští se automaticky, jen na pokyn uživatele**), `make uninstall`, `make icons`.
+Spouštění po přihlášení: Nastavení → Obecné ukáže nápovědu, když aplikace neběží z `/Applications` nebo čeká na schválení v Položkách přihlášení
+(`LaunchAtLogin.hint`, otestováno).
+
+**README.md** pro veřejné repo (co to je, požadavky, sestavení, volitelné nástroje přes Homebrew, poznámka k podpisu).
+
+**Výkon.** Změřeno: kolečko pro 5 000 souborů se skládalo ~205 ms (jeden `resolvingSymlinks` + UTType na soubor, v hlavním vlákně). Teď
+`FileKind.kinds(for:)` nad 64 položek rozpozná typ jednou na příponu (složky a soubory bez přípony vždy zvlášť) → pod 50 ms
+(test `LargeSelectionTests` to hlídá). Detekce tažení a klávesový tap dělají jen drobné práce (porovnání `changeCount`, mapování kódu klávesy);
+převody běží mimo hlavní vlákno ve frontě úloh.
+
+**Hrany.** Už z dřívějška: Shift před i po začátku tažení, Esc/Q/E jen při otevřeném kolečku, kolečko napříč Spaces včetně fullscreen
+(`canJoinAllSpaces` + `fullScreenAuxiliary`), monitor pod kurzorem, read-only výstup, iCloud zástupce, diakritika a mezery v názvech.
+Nově: kolečko se zavře při změně zapojení displejů a při uspání, VoiceOver ohlásí konec úlohy / chybu (HUD nebere fokus),
+průběh v HUD má hodnotu v %.
+
+**Přístupnost.** Štítky pro ikonová tlačítka (HUD, editory, nastavení) byly z dřívějška; doplněno: průběh v HUD, skryté dekorativní ikony,
+oznámení pro VoiceOver, Omezit pohyb v kolečku a v animacích dál platí. Kontrast: popisek na oranžovém tlačítku byl bílý (~2,4 : 1) →
+tmavý `Theme.onAccent` (≥ 4,5 : 1); terciární text zesvětlen z 38 % na 55 % bílé. `Contrast` + `ContrastTests` hlídají AA.
+
+Testy: 466 celkem zelených (nové: `NotificationStateTests`, `LargeSelectionTests`, `LaunchAtLoginTests`, `ContrastTests`).
+Build bez varování z našeho kódu (zůstává jen systémové „Metadata extraction skipped“ od Xcode).
+
+**Neověřeno živě**: vzhled ikony v Docku/menu baru (screenshoty nástroje Shiftwheel nezachytí, vykresleno a zkontrolováno z PNG),
+banner oznámení (čeká na povolení v Nastavení systému), druhý monitor a fullscreen Space jen podle kódu.
+
+## Projekt hotov – shrnutí a známá omezení
+
+Fáze 1–9 jsou hotové. Shiftwheel umí převod obrázků, videa/audia, PDF, dokumentů, tabulek a archivů, 20+ nástrojů, akce (AirDrop, připnutí,
+kopírovat/přesunout, Terminál, cesta), plně nastavitelná kolečka, kvalitu a výstup. Zůstává:
+
+- Žádný z externích nástrojů není povinný; bez ffmpeg / LibreOffice / pandoc jsou odpovídající dílky šedé (viz fáze 4–5).
+- Přemapování kláves (Shift/Command/Control per stránka) není; Q/E/Esc jsou pevné.
+- Animovaný GIF a vícestránkový TIFF se čtou jako první snímek; 16bit obrázky se ukládají jako 8bit; video se při převodu vždy překóduje.
+- OCR jen obrázky (ne skenované PDF), rozsahy PDF stránek se zadávají jen v editoru, ne textem; komprese PNG/GIF/TIFF a zobrazení metadat chybí.
+- Podpis je lokální self-signed (žádný notarizovaný build): první spuštění na jiném Macu vyžaduje povolení v Soukromí a zabezpečení.
+- Spouštění po přihlášení spolehlivě až z `/Applications` (`make install`).
+- Živé gesto napříč monitory / fullscreen Spaces a banner oznámení jsem neověřil očima, jen kódem a testy.
+
 ## Další kroky
 
 - Ruční ověření gesta a převodu (Finder, plocha, jiné aplikace; Shift před/po začátku tažení; Q/E/Esc; fullscreen Space;
@@ -364,4 +419,4 @@ Není hotové (mimo rozsah fáze 8):
   AIRDROP (okno s okolními zařízeními), TERMINÁL (soubor, složka, `.app`, víc položek z různých složek).
 - Ruční ověření fáze 8: Nastavení → Kolečka (přetáhnout/skrýt dílek, náhled, reset; pak tažení souboru s Shiftem), Kvalita (např. JPEG 40 % → menší soubor),
   Výstup (pevná složka, přípona, zeptat se vždy, ukázat ve Finderu), Akce (oblíbená složka v menu KOPÍROVAT, iTerm/Ghostty).
-- **Fáze 9** viz `PROMPT.md` sekce 7. Známá chyba pro fázi 9: systémové notifikace se neukazují (oprávnění zamítnuto).
+- Fáze 9 hotová (viz výše). Zbývá jen ruční ověření: banner oznámení po povolení v Nastavení systému, ikona v menu baru / Docku, `make install` na pokyn.
