@@ -2,9 +2,11 @@ import Foundation
 
 /// What dropping on a segment does.
 enum WheelAction: Sendable, Equatable {
-    /// Not implemented yet – the drop is rejected.
+    /// Demo petals (onboarding, tests) that do nothing – a drop is rejected.
     case placeholder
     case copyPath
+    /// A petal of the „Akce“ page (AirDrop, pin, copy / move to…, Terminal).
+    case file(FileAction)
     case run(any Operation)
     /// „Další…“: the remaining operations in a pop-up menu.
     case more([OfferedOperation])
@@ -15,6 +17,7 @@ enum WheelAction: Sendable, Equatable {
     static func == (lhs: WheelAction, rhs: WheelAction) -> Bool {
         switch (lhs, rhs) {
         case (.placeholder, .placeholder), (.copyPath, .copyPath): true
+        case let (.file(a), .file(b)): a == b
         case let (.run(a), .run(b)): a.id == b.id
         case let (.more(a), .more(b)): a.map(\.operation.id) == b.map(\.operation.id)
         default: false
@@ -43,13 +46,19 @@ struct WheelPage: Sendable {
 }
 
 enum WheelCatalog {
-    /// Static pages from the demo data (onboarding preview, tests); „CESTA“ on Akce copies the dropped paths.
+    /// Static pages from the demo data (onboarding preview, tests). Convert and Tools only show petals that do
+    /// nothing; every petal of „Akce“ is real and works for any file or folder.
     static let placeholderPages: [WheelPage] = WheelDemoData.pages.enumerated().map { pageIndex, page in
         let kind = PageKind(rawValue: pageIndex) ?? .actions
         return WheelPage(kind: kind, segments: page.items.map { item in
-            let action: WheelAction = item.id == WheelAction.copyPathID ? .copyPath : .placeholder
+            let action = kind == .actions ? action(forActionID: item.id) : .placeholder
             return WheelSegment(item: item, action: action, hint: hint(for: item, action: action, isConvertPage: kind == .convert))
         })
+    }
+
+    static func action(forActionID id: String) -> WheelAction {
+        if id == WheelAction.copyPathID { return .copyPath }
+        return FileAction(rawValue: id).map(WheelAction.file) ?? .placeholder
     }
 
     /// Pages for a real drag: „Převést“ only when something can be converted, Nástroje and Akce always.
@@ -91,6 +100,7 @@ enum WheelCatalog {
     private static func hint(for item: WheelDisplayItem, action: WheelAction, isConvertPage: Bool) -> String {
         switch action {
         case .copyPath: "Kopírovat cestu"
+        case .file(let fileAction): fileAction.hint
         default: isConvertPage ? "→ \(item.label)" : item.label.capitalized(with: Locale(identifier: "cs"))
         }
     }

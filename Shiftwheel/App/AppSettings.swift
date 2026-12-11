@@ -10,6 +10,8 @@ enum SettingsKey: String {
     case keepWheelOnShiftRelease
     /// Index of the page where the last action ran (for OpeningPage.lastUsed).
     case lastUsedPage
+    /// Paths of the folders last picked for „Kopírovat do…“ / „Přesunout do…“, newest first.
+    case recentDestinations
 }
 
 /// Which wheel page Shift opens.

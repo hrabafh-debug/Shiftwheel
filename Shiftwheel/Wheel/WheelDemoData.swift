@@ -21,12 +21,12 @@ enum WheelDemoData {
             WheelDisplayItem("ZAČERNIT", symbol: "eye.slash"),
         ]),
         Page(title: "Akce", items: [
-            WheelDisplayItem("AIRDROP", symbol: "dot.radiowaves.left.and.right"),
-            WheelDisplayItem("PŘIPNOUT", symbol: "pin"),
-            WheelDisplayItem("KOPÍROVAT", symbol: "doc.on.doc"),
-            WheelDisplayItem("PŘESUNOUT", symbol: "folder"),
+            WheelDisplayItem("AIRDROP", symbol: "dot.radiowaves.left.and.right", id: FileAction.airDrop.rawValue),
+            WheelDisplayItem("PŘIPNOUT", symbol: "pin", id: FileAction.pin.rawValue),
+            WheelDisplayItem("KOPÍROVAT", symbol: "doc.on.doc", id: FileAction.copyTo.rawValue),
+            WheelDisplayItem("PŘESUNOUT", symbol: "folder", id: FileAction.moveTo.rawValue),
             WheelDisplayItem("CESTA", symbol: "link", id: WheelAction.copyPathID),
-            WheelDisplayItem("TERMINÁL", symbol: "terminal"),
+            WheelDisplayItem("TERMINÁL", symbol: "terminal", id: FileAction.terminal.rawValue),
         ]),
     ]
 }

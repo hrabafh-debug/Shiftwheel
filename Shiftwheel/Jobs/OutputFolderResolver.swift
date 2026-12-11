@@ -51,13 +51,20 @@ actor OutputFolderResolver {
 @MainActor
 enum FolderPicker {
     static func choose(for readOnlyFolder: URL) async -> URL? {
+        choose(
+            prompt: "Uložit sem",
+            message: "Do složky „\(readOnlyFolder.lastPathComponent)“ nejde ukládat. Vyber, kam uložit výsledek."
+        )
+    }
+
+    static func choose(prompt: String, message: String) -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
-        panel.prompt = "Uložit sem"
-        panel.message = "Do složky „\(readOnlyFolder.lastPathComponent)“ nejde ukládat. Vyber, kam uložit výsledek."
+        panel.prompt = prompt
+        panel.message = message
         NSApp.activate()
         return panel.runModal() == .OK ? panel.url : nil
     }

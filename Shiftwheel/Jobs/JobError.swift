@@ -30,6 +30,12 @@ enum JobError: Error, LocalizedError, Sendable, Equatable {
     case noSubject
     case noRecognizedText
     case noQRCode
+    /// The folder picked for a copy or move is gone.
+    case destinationMissing
+    /// A move whose copy does not match the original – the original was kept.
+    case copyIncomplete
+    /// A move whose copy is complete, but the original could not be removed.
+    case originalNotRemoved
     case unknown(String)
 
     var errorDescription: String? {
@@ -58,6 +64,9 @@ enum JobError: Error, LocalizedError, Sendable, Equatable {
         case .noSubject: "Nenašel jsem na obrázku žádný předmět v popředí."
         case .noRecognizedText: "Na obrázku jsem nenašel žádný text."
         case .noQRCode: "Na obrázku jsem nenašel žádný QR kód."
+        case .destinationMissing: "Cílová složka už neexistuje."
+        case .copyIncomplete: "Kopie neodpovídá originálu (možná se mezitím změnil). Originál zůstal na místě."
+        case .originalNotRemoved: "Zkopírováno, ale originál se nepodařilo smazat. Zkontroluj, že na původním místě nic nechybí."
         case .unknown: "Něco se nepovedlo."
         }
     }

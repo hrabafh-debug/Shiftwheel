@@ -1,6 +1,7 @@
 import AppKit
 
-private final class ClosureMenuItem: NSMenuItem {
+/// A menu item that runs a closure; used by every pop-up menu of the app.
+final class ClosureMenuItem: NSMenuItem {
     private let handler: () -> Void
 
     init(title: String, handler: @escaping () -> Void) {

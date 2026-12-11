@@ -59,6 +59,8 @@ protocol Operation: Sendable {
     var progressTitle: String { get }
     /// True when all files go into one job (e.g. „→ jedno PDF“); otherwise one job per file.
     var isCombining: Bool { get }
+    /// False when the results go somewhere else than next to the originals (copy / move).
+    var savesNextToOriginals: Bool { get }
 
     func offer(for kinds: [FileKind], availability: ToolAvailability) -> OperationOffer
     /// Does the work. Must be cancellable (check `Task.isCancelled` / use `ProcessRunner`) and returns the created files.
@@ -67,5 +69,6 @@ protocol Operation: Sendable {
 
 extension Operation {
     var isCombining: Bool { false }
+    var savesNextToOriginals: Bool { true }
     var symbol: String? { nil }
 }

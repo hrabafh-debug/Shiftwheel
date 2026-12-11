@@ -17,6 +17,7 @@ final class JobCenter {
         var errors: [JobError] = []
         var notes: [String] = []
         var running: [Running] = []
+        var savedElsewhere = false
     }
 
     private let queue: JobQueue
@@ -53,6 +54,7 @@ final class JobCenter {
             ? [JobSpec(operation: operation, inputs: urls)]
             : urls.map { JobSpec(operation: operation, inputs: [$0]) }
         session.total += specs.count
+        session.savedElsewhere = session.savedElsewhere || !operation.savesNextToOriginals
         hud.model.phase = .working
         hud.model.title = operation.progressTitle
         hud.model.detail = specs.count == 1 ? specs[0].detail : "\(DragSummary.countText(specs.count)) ve frontě"
@@ -64,6 +66,21 @@ final class JobCenter {
 
     func cancelAll() {
         Task { await queue.cancelAll() }
+    }
+
+    /// A problem with an action that does not go through the queue (AirDrop, Terminal…). While jobs are running
+    /// the HUD belongs to them, so only the notification is posted.
+    func showFailure(_ message: String) {
+        JobSounds.playFailure()
+        Task { await notifications.post(title: "Nepovedlo se", body: message, revealing: nil) }
+        guard session.total == 0 else { return }
+        let model = hud.model
+        model.phase = .failed
+        model.title = "Nepovedlo se"
+        model.detail = message
+        model.revealURL = nil
+        hud.show()
+        hud.hide(after: Self.failureDuration)
     }
 
     /// App is quitting: stop external processes and remove half-written files.
@@ -126,13 +143,15 @@ final class JobCenter {
         }
     }
 
-    /// File name (or count) of the results plus the operations' result lines („Ušetřeno 42 %“).
-    static func successDetail(outputs: [URL], notes: [String]) -> String {
-        let note = notes.joined(separator: " · ")
+    /// File name (or count) of the results plus the operations' result lines („Ušetřeno 42 %“), each said once.
+    static func successDetail(outputs: [URL], notes: [String], nextToOriginals: Bool = true) -> String {
+        var seen = Set<String>()
+        let note = notes.filter { seen.insert($0).inserted }.joined(separator: " · ")
         guard !outputs.isEmpty else { return note }
+        let count = DragSummary.countText(outputs.count)
         let name = outputs.count == 1
             ? (outputs.first?.lastPathComponent ?? "")
-            : "\(DragSummary.countText(outputs.count)) uložených vedle originálů"
+            : (nextToOriginals ? "\(count) uložených vedle originálů" : count)
         return note.isEmpty ? name : "\(name) · \(note)"
     }
 
@@ -146,7 +165,9 @@ final class JobCenter {
             return
         }
         if finished.errors.isEmpty {
-            let name = Self.successDetail(outputs: finished.outputs, notes: finished.notes)
+            let name = Self.successDetail(
+                outputs: finished.outputs, notes: finished.notes, nextToOriginals: !finished.savedElsewhere
+            )
             model.phase = .done
             model.title = "Hotovo"
             model.detail = name

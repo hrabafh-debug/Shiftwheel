@@ -10,10 +10,12 @@ enum OutputNamer {
 
     /// `attempt` 1 is the plain name, 2 gives „name 2“, and so on. A `label` (what was done: „komprimováno“) goes
     /// between the stem and the counter: `foto komprimováno 2.jpg`. The stem is shortened to keep the name legal.
-    static func candidateName(stem: String, extension ext: String, attempt: Int, label: String = "") -> String {
+    static func candidateName(
+        stem: String, extension ext: String, attempt: Int, label: String = "", keepsExtensionCase: Bool = false
+    ) -> String {
         let counter = attempt <= 1 ? "" : " \(attempt)"
         let labelPart = label.isEmpty ? "" : " " + label
-        let dotExtension = ext.isEmpty ? "" : "." + ext.lowercased()
+        let dotExtension = ext.isEmpty ? "" : "." + (keepsExtensionCase ? ext : ext.lowercased())
         let budget = max(maxNameBytes - dotExtension.utf8.count - counter.utf8.count - labelPart.utf8.count, 1)
         var shortened = stem
         while shortened.utf8.count > budget, !shortened.isEmpty {
@@ -49,12 +51,22 @@ enum OutputNamer {
     static func claim(
         for input: URL, extension ext: String, in folder: URL? = nil, isDirectory: Bool = false, label: String = ""
     ) throws -> URL {
-        let directory = folder ?? input.deletingLastPathComponent()
-        let stem = input.deletingPathExtension().lastPathComponent
+        try claim(
+            stem: input.deletingPathExtension().lastPathComponent, extension: ext,
+            in: folder ?? input.deletingLastPathComponent(), isDirectory: isDirectory, label: label
+        )
+    }
+
+    /// Same, for a name given as stem + extension. Copies and moves use it to keep the original's name as it is.
+    static func claim(
+        stem: String, extension ext: String, in directory: URL, isDirectory: Bool = false, label: String = "",
+        keepsExtensionCase: Bool = false
+    ) throws -> URL {
         for attempt in 1...maxAttempts {
-            let candidate = directory.appendingPathComponent(
-                candidateName(stem: stem, extension: ext, attempt: attempt, label: label), isDirectory: false
+            let name = candidateName(
+                stem: stem, extension: ext, attempt: attempt, label: label, keepsExtensionCase: keepsExtensionCase
             )
+            let candidate = directory.appendingPathComponent(name, isDirectory: false)
             let created: Bool = candidate.path(percentEncoded: false).withCString { path in
                 if isDirectory { return mkdir(path, 0o755) == 0 }
                 let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o644)

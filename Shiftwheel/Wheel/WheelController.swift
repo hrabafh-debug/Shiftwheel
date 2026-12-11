@@ -7,6 +7,7 @@ import SwiftUI
 final class WheelController {
     private let permission: AccessibilityPermission
     private let jobCenter: JobCenter
+    private let fileActions: FileActionRunner
     private let dragMonitor = DragMonitor()
     private let keyMonitor = KeyMonitor()
     private let model = WheelModel(pages: WheelCatalog.placeholderPages)
@@ -28,6 +29,7 @@ final class WheelController {
     init(permission: AccessibilityPermission, jobCenter: JobCenter) {
         self.permission = permission
         self.jobCenter = jobCenter
+        fileActions = FileActionRunner(jobCenter: jobCenter)
         pager = WheelPager(pageCount: model.pages.count)
     }
 
@@ -196,6 +198,11 @@ final class WheelController {
             }
             Log.wheel.info("Copy path for \(urls.count) item(s): \(copied)")
             return copied
+        case .file(let action):
+            Haptics.perform(.levelChange)
+            // Menus and system windows open after the drop callback has returned.
+            Task { @MainActor [weak self] in self?.fileActions.perform(action, urls: urls) }
+            return true
         case .run(let operation):
             launch(operation, urls: urls)
             Haptics.perform(.levelChange)
