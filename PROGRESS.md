@@ -393,6 +393,34 @@ Build bez varování z našeho kódu (zůstává jen systémové „Metadata ext
 **Neověřeno živě**: vzhled ikony v Docku/menu baru (screenshoty nástroje Shiftwheel nezachytí, vykresleno a zkontrolováno z PNG),
 banner oznámení (čeká na povolení v Nastavení systému), druhý monitor a fullscreen Space jen podle kódu.
 
+## Vzhled kolečka (po fázi 9)
+
+Nová sekce **Nastavení → Vzhled kolečka** s živým náhledem nahoře (najetí myší zvýrazní dílek, Q/E klávesy nebo tlačítka přepínají
+stránky, barevné pozadí ukáže průhlednost/sklo). Změny se projeví okamžitě v náhledu a při dalším otevření kolečka.
+
+- **Motiv:** Tmavý (výchozí), Světlý, Podle systému, Sklo (`NSVisualEffectView` .hudWindow + tónování); posuvník neprůhlednosti disku
+  (u skla sytost tónu, nikdy pod 62 %).
+- **Barvy:** 7 předvoleb (oranžová, modrá, zelená, růžová, fialová, červená, grafit) + vlastní přes ColorPicker; volitelně jiná barva
+  pro Převést / Nástroje / Akce (platí i pro tečky stránek). Text na zvýrazněném dílku je černý nebo bílý podle kontrastu
+  (`Contrast.readableText`, vždy ≥ 4,58 : 1) – pozn.: dříve byl bílý na oranžové (~2,4 : 1), teď je výchozí zvýraznění s tmavým textem.
+- **Velikost a tvar:** velikost (přesunuto sem z Obecné, klíč `wheelScale` beze změny), tvar dílků Zaoblené lístky / Ostré segmenty /
+  Bubliny, mezery 0–12 pt, zaoblení 0–20 pt.
+- **Obsah dílků:** ikona a text / jen text / jen ikona (formáty bez ikony si text nechají), velikost písma 80–130 %, verzálky ano/ne
+  (bez verzálek „Kopírovat“, „AirDrop“; názvy formátů zůstanou PNG, MP4).
+- **Střed:** velikost souboru (dosavadní) / počet souborů / jen cíl při najetí / nic.
+- **Animace:** normální / rychlé / vypnuté; systémové Omezit pohyb má přednost (jen prolínání). Zvuk při najetí na dílek (Tink, výchozí vyp.);
+  haptika zůstává v Obecné.
+- **Obnovit výchozí vzhled.** Uložení: nové pole `appearance` v JSON `Preferences` (lenientní dekódování po polích → stará data bez něj
+  dostanou výchozí vzhled, ostatní nastavení zůstane; neznámá hodnota spadne jen u toho pole).
+
+Text vždy leží na neprůhledné ploše (dílek, středová „pilulka“ = barva dílku, štítek stránky 94 %), takže průhlednost disku kontrast nesnižuje.
+Testy: `WheelAppearanceTests` (model, migrace, ořezání hodnot, velká písmena, střed, animace, geometrie bublin/segmentů, kontrast všech motivů
+× systémový režim × průhlednost × pozadí černé/šedé/bílé × 7 předvoleb + 208 dalších barev). Celkem 485 testů zelených.
+`make snapshots` vykreslí mřížku motivů × variant do `build/snapshots/*.png` (snímky tmavého a světlého motivu zkontrolovány očima).
+
+**Neověřeno živě:** rozmazání u motivu Sklo (vykreslení mimo obrazovku blur nezachytí a shell nemá oprávnění k záznamu obrazovky) a samotné
+gesto s novým vzhledem; zvuk při najetí.
+
 ## Projekt hotov – shrnutí a známá omezení
 
 Fáze 1–9 jsou hotové. Shiftwheel umí převod obrázků, videa/audia, PDF, dokumentů, tabulek a archivů, řadu nástrojů, akce (AirDrop, připnutí,

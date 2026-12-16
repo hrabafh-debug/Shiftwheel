@@ -373,6 +373,7 @@ struct Preferences: Codable, Equatable, Sendable {
     var quality = QualitySettings()
     var output = OutputSettings()
     var actions = ActionSettings()
+    var appearance = WheelAppearance()
 
     init() {}
 
@@ -384,6 +385,8 @@ struct Preferences: Codable, Equatable, Sendable {
         quality = container.lenient(.quality, QualitySettings())
         output = container.lenient(.output, OutputSettings())
         actions = container.lenient(.actions, ActionSettings())
+        // Added after version 1 shipped: older data has no `appearance` and simply gets the defaults.
+        appearance = container.lenient(.appearance, WheelAppearance())
     }
 
     func sanitized() -> Preferences {
@@ -393,6 +396,7 @@ struct Preferences: Codable, Equatable, Sendable {
         copy.quality = quality.sanitized()
         copy.output = output.sanitized()
         copy.actions = actions.sanitized()
+        copy.appearance = appearance.sanitized()
         return copy
     }
 }

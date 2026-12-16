@@ -12,6 +12,9 @@ final class WheelModel {
     var isPresented = false
     var scale: CGFloat = 1
     var summary = ""
+    /// „3 soubory“ – for the „Počet souborů“ centre option.
+    var countSummary = ""
+    var appearance = WheelAppearance()
 
     init(pages: [WheelPage]) {
         self.pages = pages
@@ -26,8 +29,8 @@ final class WheelModel {
         return currentPage.segments[highlightedIndex]
     }
 
-    var centerText: String {
-        highlightedSegment?.hint ?? summary
+    var centerText: String? {
+        appearance.center.text(hint: highlightedSegment?.hint, summary: summary, count: countSummary)
     }
 }
 
@@ -36,11 +39,14 @@ struct WheelView: View {
     let model: WheelModel
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var systemScheme
 
     var body: some View {
         let geometry = WheelPanelGeometry(scale: model.scale)
         let size = geometry.size
         let page = model.currentPage
+        let palette = model.appearance.palette(for: page.kind, systemIsDark: systemScheme == .dark)
+        let motion = model.appearance.motion.effective(reduceMotion: reduceMotion)
 
         ZStack {
             WheelDiscView(
@@ -50,27 +56,21 @@ struct WheelView: View {
                 scale: model.scale,
                 pageID: model.pageIndex,
                 pageDirection: model.pageDirection,
-                isRevealed: model.isPresented
+                isRevealed: model.isPresented,
+                appearance: model.appearance,
+                page: page.kind
             )
             .position(geometry.discCenterFromTop)
 
-            PageHint(title: page.title, pageIndex: model.pageIndex, pageCount: model.pages.count)
+            PageHint(title: page.title, pageIndex: model.pageIndex, pageCount: model.pages.count, palette: palette)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
-                .background(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(Theme.disc.opacity(0.94))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                .strokeBorder(Theme.hairline, lineWidth: 1)
-                        )
-                )
-                .environment(\.colorScheme, .dark)
+                .background(PageHintBackground(palette: palette))
                 .position(geometry.hintCenterFromTop)
         }
         .frame(width: size.width, height: size.height)
         .scaleEffect(
-            model.isPresented || reduceMotion ? 1 : 0.85,
+            model.isPresented || !motion.allowsMovement ? 1 : 0.85,
             anchor: UnitPoint(x: 0.5, y: geometry.discCenterFromTop.y / size.height)
         )
         .opacity(model.isPresented ? 1 : 0)

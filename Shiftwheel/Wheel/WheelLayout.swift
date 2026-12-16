@@ -15,15 +15,16 @@ struct WheelLayout: Sendable, Equatable {
 
     static let baseDiameter: CGFloat = 260
 
-    static func standard(segmentCount: Int, scale: CGFloat = 1) -> WheelLayout {
+    /// `gap` and `cornerRadius` are in points at 100 % size (see `WheelAppearance`).
+    static func standard(segmentCount: Int, scale: CGFloat = 1, gap: CGFloat = 4, cornerRadius: CGFloat = 10) -> WheelLayout {
         let discRadius = baseDiameter / 2 * scale
         return WheelLayout(
             segmentCount: segmentCount,
             innerRadius: 50 * scale,
             outerRadius: 120 * scale,
             discRadius: discRadius,
-            gap: 4 * scale,
-            cornerRadius: 10 * scale,
+            gap: max(0, gap) * scale,
+            cornerRadius: max(0, cornerRadius) * scale,
             hitOuterRadius: discRadius + 10 * scale
         )
     }
@@ -48,6 +49,14 @@ struct WheelLayout: Sendable, Equatable {
     func labelOffset(of index: Int) -> CGVector {
         let radians = centerDegrees(of: index) * .pi / 180
         return CGVector(dx: cos(radians) * labelRadius, dy: sin(radians) * labelRadius)
+    }
+
+    /// Radius of a round „bubble“ petal: it fits inside the ring and keeps `gap` to its neighbours.
+    var bubbleRadius: CGFloat {
+        let ringHalf = (outerRadius - innerRadius) / 2
+        guard segmentCount > 1 else { return ringHalf }
+        let neighbourDistance = 2 * labelRadius * CGFloat(sin(Double.pi / Double(segmentCount)))
+        return max(0, min(ringHalf, (neighbourDistance - gap) / 2))
     }
 
     /// Segment under the pointer, or nil inside the centre dead zone / outside the disc.

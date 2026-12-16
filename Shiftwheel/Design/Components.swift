@@ -34,30 +34,32 @@ struct QuietButtonStyle: ButtonStyle {
 /// A rendered keyboard key.
 struct KeyCap: View {
     let label: String
+    var isLight = false
 
-    init(_ label: String) {
+    init(_ label: String, isLight: Bool = false) {
         self.label = label
+        self.isLight = isLight
     }
 
     var body: some View {
         Text(label)
             .font(.system(size: 13, weight: .semibold, design: .rounded))
-            .foregroundStyle(.white)
+            .foregroundStyle(isLight ? Color(hex: 0x1C1C1E) : .white)
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
             .frame(minWidth: 26)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.black.opacity(0.55))
+                    .fill(Color.black.opacity(isLight ? 0.18 : 0.55))
                     .offset(y: 2)
             )
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color(hex: 0x3A3A40))
+                    .fill(Color(hex: isLight ? 0xFFFFFF : 0x3A3A40))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                    .strokeBorder(isLight ? Color.black.opacity(0.12) : Color.white.opacity(0.14), lineWidth: 1)
             )
             .accessibilityLabel("Klávesa \(label)")
     }
@@ -67,12 +69,14 @@ struct KeyCap: View {
 struct PageDots: View {
     let count: Int
     let current: Int
+    var accent = Theme.accent
+    var inactive = Color.white.opacity(0.22)
 
     var body: some View {
         HStack(spacing: 7) {
             ForEach(0..<count, id: \.self) { index in
                 Capsule(style: .continuous)
-                    .fill(index == current ? Theme.accent : Color.white.opacity(0.22))
+                    .fill(index == current ? accent : inactive)
                     .frame(width: index == current ? 18 : 7, height: 7)
             }
         }

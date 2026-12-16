@@ -7,7 +7,7 @@ SIGN_NAME := Shiftwheel Local Signing
 SIGN_ID := $(shell security find-identity -v -p codesigning 2>/dev/null | grep -q '"$(SIGN_NAME)"' && echo "$(SIGN_NAME)" || echo "-")
 XCB := xcodebuild -project Shiftwheel.xcodeproj -scheme Shiftwheel -derivedDataPath $(DERIVED) -destination 'platform=macOS,arch=arm64' CODE_SIGN_IDENTITY="$(SIGN_ID)"
 
-.PHONY: generate build test run clean signing-cert verify-signature release install uninstall icons
+.PHONY: generate build test run clean signing-cert verify-signature release install uninstall icons snapshots
 
 signing-cert:
 	./scripts/create-signing-cert.sh
@@ -24,6 +24,11 @@ build: generate
 
 test: generate
 	$(XCB) test 2>&1 | grep -E "warning:|error:|✔|✘|Test run|TEST (SUCCEEDED|FAILED)|\*\* TEST" || true
+
+# Renders the wheel in every theme to build/snapshots/*.png (for checking the look by eye).
+snapshots: generate
+	TEST_RUNNER_SNAPSHOT_DIR="$(CURDIR)/build/snapshots" $(XCB) test -only-testing:ShiftwheelTests/WheelSnapshotTests 2>&1 | grep -E "error:|✘|Test run|\*\* TEST" || true
+	@ls build/snapshots/*.png
 
 run: build
 	-pkill -x Shiftwheel

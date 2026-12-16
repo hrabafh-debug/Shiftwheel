@@ -3,6 +3,7 @@ import SwiftUI
 enum SettingsPane: String, CaseIterable, Identifiable {
     case general
     case wheels
+    case appearance
     case quality
     case output
     case actions
@@ -16,6 +17,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .general: "Obecné"
         case .wheels: "Kolečka"
+        case .appearance: "Vzhled kolečka"
         case .quality: "Kvalita"
         case .output: "Výstup"
         case .actions: "Akce"
@@ -29,6 +31,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .general: "gearshape"
         case .wheels: "circle.circle"
+        case .appearance: "paintpalette"
         case .quality: "slider.horizontal.3"
         case .output: "folder"
         case .actions: "bolt"
@@ -55,7 +58,7 @@ struct SettingsView: View {
             detail(for: pane)
                 .navigationTitle(pane.title)
         }
-        .frame(minWidth: 700, minHeight: 480)
+        .frame(minWidth: 720, minHeight: 600)
         .onAppear { NSApp.activate() }
     }
 
@@ -64,6 +67,7 @@ struct SettingsView: View {
         switch pane {
         case .general: GeneralSettingsPane()
         case .wheels: WheelsSettingsPane()
+        case .appearance: AppearanceSettingsPane()
         case .quality: QualitySettingsPane()
         case .output: OutputSettingsPane()
         case .actions: ActionsSettingsPane()

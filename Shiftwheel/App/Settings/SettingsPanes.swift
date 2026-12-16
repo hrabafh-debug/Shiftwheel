@@ -3,7 +3,6 @@ import SwiftUI
 struct GeneralSettingsPane: View {
     @AppStorage(SettingsKey.soundsEnabled.rawValue) private var soundsEnabled = true
     @AppStorage(SettingsKey.hapticsEnabled.rawValue) private var hapticsEnabled = true
-    @AppStorage(SettingsKey.wheelScale.rawValue) private var wheelScale = 1.0
     @AppStorage(SettingsKey.openingPage.rawValue) private var openingPage = OpeningPage.convert
     @AppStorage(SettingsKey.keepWheelOnShiftRelease.rawValue) private var keepWheelOnShiftRelease = true
 
@@ -28,32 +27,17 @@ struct GeneralSettingsPane: View {
                 }
             }
 
-            Section("Kolečko") {
+            Section {
                 Picker("Shift otevře", selection: $openingPage) {
                     ForEach(OpeningPage.allCases) { Text($0.title).tag($0) }
                 }
                 Toggle("Po puštění Shiftu nechat kolečko otevřené", isOn: $keepWheelOnShiftRelease)
-                LabeledContent("Velikost") {
-                    HStack {
-                        Slider(value: $wheelScale, in: AppSettings.wheelScaleRange, step: 0.05)
-                            .frame(maxWidth: 220)
-                        Text("\(Int((wheelScale * 100).rounded())) %")
-                            .monospacedDigit()
-                            .frame(width: 48, alignment: .trailing)
-                    }
-                }
-                HStack {
-                    Spacer()
-                    WheelDiscView(
-                        items: WheelDemoData.pages[0].items,
-                        highlightedIndex: 1,
-                        centerText: "2,4 MB",
-                        scale: wheelScale * 0.62
-                    )
-                    .padding(.vertical, 8)
-                    Spacer()
-                }
-                .animation(.spring(duration: 0.25), value: wheelScale)
+            } header: {
+                Text("Kolečko")
+            } footer: {
+                Text("Velikost, barvy, tvar a animace kolečka najdeš ve Vzhledu kolečka.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Zpětná vazba") {

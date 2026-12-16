@@ -69,7 +69,8 @@ struct WheelsSettingsPane: View {
         } else {
             WheelDiscView(
                 items: items, highlightedIndex: nil, centerText: page.title,
-                scale: min(wheelScale, 1) * 0.6, pageID: page.rawValue * 100 + (WheelFileCategory.allCases.firstIndex(of: category) ?? 0)
+                scale: min(wheelScale, 1) * 0.6, pageID: page.rawValue * 100 + (WheelFileCategory.allCases.firstIndex(of: category) ?? 0),
+                appearance: model.value.appearance, page: page, blursBehindWindow: false
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityHidden(true)

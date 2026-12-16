@@ -133,9 +133,8 @@ final class WheelController {
         let defaults = UserDefaults.standard
         let setting = defaults.string(forKey: SettingsKey.openingPage.rawValue).flatMap(OpeningPage.init) ?? .convert
         // „Převést“ is left out when nothing can be converted, so the stored page is resolved by kind, not by index.
-        let pages = WheelCatalog.pages(
-            for: urls, availability: .current(), configuration: PreferencesStore.shared.current.wheels
-        )
+        let preferences = PreferencesStore.shared.current
+        let pages = WheelCatalog.pages(for: urls, availability: .current(), configuration: preferences.wheels)
         let lastUsedKind = (defaults.object(forKey: SettingsKey.lastUsedPage.rawValue) as? Int).flatMap(PageKind.init(rawValue:))
         let lastUsed = lastUsedKind.flatMap { kind in pages.firstIndex { $0.kind == kind } }
         pager = WheelPager(
@@ -152,6 +151,8 @@ final class WheelController {
             model.pageIndex = pager.index
             model.highlightedIndex = nil
             model.summary = dragSummary
+            model.countSummary = DragSummary.countText(urls.count)
+            model.appearance = preferences.appearance
         }
 
         let cursor = NSEvent.mouseLocation
@@ -159,7 +160,7 @@ final class WheelController {
         let visibleFrame = screen?.visibleFrame ?? CGRect(origin: .zero, size: WheelPanelGeometry(scale: scale).size)
         panel.present(frame: WheelPanelGeometry(scale: scale).frame(centeredOn: cursor, within: visibleFrame))
 
-        withAnimation(Self.reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.25, bounce: 0.2)) {
+        withAnimation(motion.animation(duration: 0.25, bounce: 0.2)) {
             model.isPresented = true
         }
         Log.wheel.debug("Wheel opened on page \(self.pager.index)")
@@ -173,7 +174,7 @@ final class WheelController {
         keyMonitor.isWheelOpen = false
         panel?.beginDismiss()
 
-        withAnimation(.easeOut(duration: 0.1)) {
+        withAnimation(motion == .off ? nil : .easeOut(duration: 0.1)) {
             model.isPresented = false
             model.highlightedIndex = nil
         }
@@ -189,7 +190,7 @@ final class WheelController {
     private func switchPage(_ step: (inout WheelPager) -> Void) {
         step(&pager)
         let highlight = lastDragPoint.flatMap { segmentIndex(at: $0, pageIndex: pager.index) }
-        withAnimation(Self.reduceMotion ? .easeInOut(duration: 0.18) : .spring(duration: 0.34, bounce: 0.22)) {
+        withAnimation(motion.animation(duration: 0.34, bounce: 0.22)) {
             model.pageDirection = pager.lastStep
             model.pageIndex = pager.index
             model.highlightedIndex = highlight
@@ -255,8 +256,8 @@ final class WheelController {
         return CGFloat(min(max(stored, range.lowerBound), range.upperBound))
     }
 
-    private static var reduceMotion: Bool {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    private var motion: WheelMotionLevel {
+        model.appearance.motion.effective(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 }
 
@@ -267,8 +268,11 @@ extension WheelController: WheelDropDelegate {
         let index = segmentIndex(at: point, pageIndex: pager.index)
         if index != model.highlightedIndex {
             model.highlightedIndex = index
-            if index != nil {
+            if let index, model.currentPage.segments.indices.contains(index) {
                 Haptics.perform(.alignment)
+                if model.appearance.hoverSound, model.currentPage.segments[index].isEnabled {
+                    HoverSound.play()
+                }
             }
         }
         // A greyed-out petal shows its hint but does not accept the drop.

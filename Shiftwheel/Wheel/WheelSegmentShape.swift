@@ -40,3 +40,32 @@ struct WheelSegmentShape: Shape {
         return core.union(rounding)
     }
 }
+
+/// Petal `index` of `layout` in the chosen `PetalShape`: a rounded or sharp sector, or a round bubble.
+struct WheelPetalShape: Shape {
+    var layout: WheelLayout
+    var index: Int
+    var style: PetalShape
+
+    func path(in rect: CGRect) -> Path {
+        switch style {
+        case .petal, .sharp:
+            let range = layout.degreesRange(of: index)
+            return WheelSegmentShape(
+                startDegrees: range.lowerBound,
+                endDegrees: range.upperBound,
+                innerRadius: layout.innerRadius,
+                outerRadius: layout.outerRadius,
+                gap: layout.gap,
+                cornerRadius: layout.cornerRadius
+            )
+            .path(in: rect)
+        case .bubble:
+            let radius = layout.bubbleRadius
+            guard radius > 0 else { return Path() }
+            let offset = layout.labelOffset(of: index)
+            let center = CGPoint(x: rect.midX + offset.dx, y: rect.midY + offset.dy)
+            return Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+        }
+    }
+}

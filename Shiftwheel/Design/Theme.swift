@@ -36,6 +36,12 @@ enum Contrast {
         }
         return mix(16) | mix(8) | mix(0)
     }
+
+    /// Black or white, whichever reads better on `background`. One of them always reaches at least √21 ≈ 4.58 : 1,
+    /// so text on any accent colour – including a custom one – passes WCAG AA.
+    static func readableText(on background: UInt32) -> UInt32 {
+        ratio(0x000000, background) >= ratio(0xFFFFFF, background) ? 0x000000 : 0xFFFFFF
+    }
 }
 
 /// Shiftwheel visual tokens. The wheel is always a dark HUD regardless of system appearance.
