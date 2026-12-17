@@ -28,6 +28,8 @@ final class DragMonitor {
         baselineChangeCount = pasteboard.changeCount
     }
 
+    var isRunning: Bool { monitor != nil }
+
     func start() {
         guard monitor == nil else { return }
         monitor = NSEvent.addGlobalMonitorForEvents(
@@ -39,7 +41,11 @@ final class DragMonitor {
                 self?.handle(type, timestamp: timestamp)
             }
         }
-        Log.drag.info("Drag monitor started")
+        if monitor == nil {
+            Log.drag.error("Drag monitor could not start")
+        } else {
+            Log.drag.notice("Drag monitor started")
+        }
     }
 
     func stop() {
@@ -48,6 +54,7 @@ final class DragMonitor {
         }
         monitor = nil
         finishDrag()
+        Log.drag.notice("Drag monitor stopped")
     }
 
     private func handle(_ type: NSEvent.EventType, timestamp: TimeInterval) {
@@ -77,7 +84,7 @@ final class DragMonitor {
         switch DragPasteboardClassifier.classify(pasteboard) {
         case .files(let urls):
             phase = .fileDrag
-            Log.drag.debug("File drag began with \(urls.count) item(s)")
+            Log.drag.info("File drag began with \(urls.count) item(s)")
             startReleasePoll()
             onFileDragBegan?(urls)
         case .other, .nothing:

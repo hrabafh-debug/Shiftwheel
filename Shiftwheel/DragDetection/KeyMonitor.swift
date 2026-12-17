@@ -38,6 +38,38 @@ final class KeyMonitor {
     private var swallowedKeyCodes: Set<Int64> = []
 
     var isRunning: Bool { tap != nil }
+    /// Logged once per failure streak so a watchdog retry does not flood the log.
+    private var hasLoggedFailure = false
+
+    /// Whether the tap still delivers events. A tap can exist but be switched off by the system, or its port can die.
+    var health: KeyTapHealth {
+        guard let tap else { return .missing }
+        guard CFMachPortIsValid(tap) else { return .invalid }
+        return CGEvent.tapIsEnabled(tap: tap) ? .healthy : .disabled
+    }
+
+    /// Re-enables a disabled tap, or recreates a missing / dead one. Returns the health afterwards.
+    @discardableResult
+    func repair() -> KeyTapHealth {
+        switch health {
+        case .healthy:
+            return .healthy
+        case .disabled:
+            if let tap {
+                CGEvent.tapEnable(tap: tap, enable: true)
+            }
+            if health == .healthy {
+                Log.keys.notice("Key event tap was disabled; re-enabled by the watchdog")
+                return .healthy
+            }
+            stop()
+            start()
+        case .invalid, .missing:
+            stop()
+            start()
+        }
+        return health
+    }
 
     @discardableResult
     func start() -> Bool {
@@ -53,22 +85,28 @@ final class KeyMonitor {
             callback: keyEventTapCallback,
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ) else {
-            Log.keys.error("Could not create the key event tap (Accessibility not granted?)")
+            if !hasLoggedFailure {
+                hasLoggedFailure = true
+                Log.keys.error("Could not create the key event tap (Accessibility not granted?)")
+            }
             return false
         }
+        hasLoggedFailure = false
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
         self.tap = tap
         runLoopSource = source
         isShiftDown = NSEvent.modifierFlags.contains(.shift)
-        Log.keys.info("Key event tap started")
+        Log.keys.notice("Key event tap started")
         return true
     }
 
     func stop() {
         guard let tap else { return }
-        CGEvent.tapEnable(tap: tap, enable: false)
+        if CFMachPortIsValid(tap) {
+            CGEvent.tapEnable(tap: tap, enable: false)
+        }
         if let runLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
         }
@@ -77,7 +115,7 @@ final class KeyMonitor {
         runLoopSource = nil
         swallowedKeyCodes.removeAll()
         isShiftDown = false
-        Log.keys.info("Key event tap stopped")
+        Log.keys.notice("Key event tap stopped")
     }
 
     /// Returns true when the event must be swallowed.

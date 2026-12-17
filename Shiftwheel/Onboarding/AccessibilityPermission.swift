@@ -44,7 +44,7 @@ final class AccessibilityPermission {
     private func update(_ trusted: Bool) {
         guard trusted != isTrusted else { return }
         isTrusted = trusted
-        Log.permissions.info("Accessibility trust changed: \(trusted)")
+        Log.permissions.notice("Accessibility trust changed: \(trusted)")
         onTrustChange?(trusted)
     }
 

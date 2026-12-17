@@ -1,17 +1,28 @@
 import AppKit
+import SwiftUI
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let permission = AccessibilityPermission()
     let toolLocator = ToolLocatorModel()
     let notificationPermission = NotificationPermission()
+    let monitorStatus = MonitorStatus()
     private let onboarding = OnboardingWindowController()
+    private lazy var settingsWindow = SettingsWindowController { [unowned self] in
+        AnyView(
+            SettingsView()
+                .environment(self.permission)
+                .environment(self.toolLocator)
+                .environment(self.notificationPermission)
+        )
+    }
     private var wheelController: WheelController?
     private(set) var jobCenter: JobCenter?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppSettings.registerDefaults()
-        Log.app.info("Shiftwheel launched, accessibility trusted: \(self.permission.isTrusted)")
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        Log.app.notice("Shiftwheel \(version, privacy: .public) launched, accessibility trusted: \(self.permission.isTrusted)")
 
         guard !Self.isRunningTests else { return }
 
@@ -19,7 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         jobCenter.configureNotifications()
         Task { await notificationPermission.requestIfNeeded() }
         self.jobCenter = jobCenter
-        let controller = WheelController(permission: permission, jobCenter: jobCenter)
+        let controller = WheelController(permission: permission, jobCenter: jobCenter, status: monitorStatus)
         controller.start()
         wheelController = controller
 
@@ -31,6 +42,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         jobCenter?.shutdown()
+    }
+
+    func showSettings() {
+        settingsWindow.show()
+    }
+
+    /// Opening the app again (Finder, Launchpad, Spotlight, `open -a Shiftwheel`) shows the settings.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard !Self.isRunningTests else { return false }
+        showSettings()
+        return false
     }
 
     func showOnboarding() {

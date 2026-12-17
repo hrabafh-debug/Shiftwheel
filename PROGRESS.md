@@ -421,6 +421,29 @@ Testy: `WheelAppearanceTests` (model, migrace, ořezání hodnot, velká písmen
 **Neověřeno živě:** rozmazání u motivu Sklo (vykreslení mimo obrazovku blur nezachytí a shell nemá oprávnění k záznamu obrazovky) a samotné
 gesto s novým vzhledem; zvuk při najetí.
 
+## Oprava: Nastavení a spolehlivost sledování (17. 12. 2026)
+
+**Nastavení se neotevíralo.** Ověřeno: okno nastavení existovalo, ale nebylo na obrazovce (SwiftUI `Settings` scéna otevřená přes
+`SettingsLink` z menu bar aplikace `LSUIElement` neaktivuje aplikaci → okno zůstalo za jinými aplikacemi / na jiné ploše).
+Teď vlastní `SettingsWindowController`: aplikace se po dobu otevřeného okna přepne na `.regular` (ikona v Docku, ⌘-Tab, fokus klávesnice),
+okno se přesune na aktuální plochu a pokaždé přijde dopředu; zavřením se vrátí do menu baru. Otevře ho i nové spuštění aplikace
+(Finder, Spotlight, `open -a Shiftwheel`) a ⌘, v menu aplikace. Ověřeno na nainstalované aplikaci: 3× po sobě s Finderem/Safari vepředu
+→ okno Shiftwheelu je nahoře (pořadí oken z `CGWindowListCopyWindowInfo`).
+
+**„Zapnuté, ale nefunguje“.** Příčina neověřena (starý build skoro nic trvale nelogoval; žádné vypnutí tapu za 3 dny v logu). Přidáno:
+- watchdog každé 3 s: tap vypnutý systémem → znovu zapnout, mrtvý port / chybějící tap → vytvořit znovu; chybějící monitor tažení → spustit
+  (ne během otevřeného kolečka);
+- po probuzení, probuzení obrazovek a přepnutí uživatele se oba monitory po 1 s vytvoří znovu;
+- menu bar ukazuje stav (✓ Sledování aktivní / ⚠ Nefunguje: důvod) a položku **Restartovat sledování**;
+- `MonitorState` + `MonitorStatusTests`.
+
+**Logování.** Start, oprávnění, start/stop tapu a monitoru tažení, zásahy watchdogu, otevření/zavření kolečka a nastavení, důvody,
+proč se kolečko neotevřelo – úroveň `.notice`/`.error`, takže zůstanou v `log show`. Pozor: v shellu tohoto Macu je `log` přepsaný
+(funkce/alias) → používej `/usr/bin/log show --last 1h --predicate 'subsystem == "app.shiftwheel"'`.
+
+Testy: 493 zelených. **Neověřeno:** skutečné uspání/probuzení (nesimulováno, uspalo by Mac), položka Restartovat sledování kliknutím
+(menu bar nejde ovládat bez oprávnění k ovládání obrazovky), vzhled okna nastavení očima.
+
 ## Projekt hotov – shrnutí a známá omezení
 
 Fáze 1–9 jsou hotové. Shiftwheel umí převod obrázků, videa/audia, PDF, dokumentů, tabulek a archivů, řadu nástrojů, akce (AirDrop, připnutí,

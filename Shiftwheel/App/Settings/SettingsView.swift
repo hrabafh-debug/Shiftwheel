@@ -59,7 +59,6 @@ struct SettingsView: View {
                 .navigationTitle(pane.title)
         }
         .frame(minWidth: 720, minHeight: 600)
-        .onAppear { NSApp.activate() }
     }
 
     @ViewBuilder

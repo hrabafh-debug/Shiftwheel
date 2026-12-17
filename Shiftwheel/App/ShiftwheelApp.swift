@@ -8,18 +8,20 @@ struct ShiftwheelApp: App {
         MenuBarExtra {
             MenuBarContent(
                 permission: appDelegate.permission,
+                status: appDelegate.monitorStatus,
+                onShowSettings: { appDelegate.showSettings() },
                 onShowOnboarding: { appDelegate.showOnboarding() }
             )
         } label: {
             Image("MenuBarIcon")
                 .accessibilityLabel("Shiftwheel")
         }
-
-        Settings {
-            SettingsView()
-                .environment(appDelegate.permission)
-                .environment(appDelegate.toolLocator)
-                .environment(appDelegate.notificationPermission)
+        // The settings window is our own (`SettingsWindowController`); ⌘, in the app menu opens it too.
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Nastavení…") { appDelegate.showSettings() }
+                    .keyboardShortcut(",")
+            }
         }
     }
 }

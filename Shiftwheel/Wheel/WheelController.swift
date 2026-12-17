@@ -7,6 +7,7 @@ import SwiftUI
 final class WheelController {
     private let permission: AccessibilityPermission
     private let jobCenter: JobCenter
+    private let status: MonitorStatus
     private let fileActions: FileActionRunner
     private let dragMonitor = DragMonitor()
     private let keyMonitor = KeyMonitor()
@@ -25,10 +26,17 @@ final class WheelController {
 
     private static let closeDuration: Duration = .milliseconds(110)
     private static let dropGracePeriod: Duration = .milliseconds(400)
+    /// How often the watchdog checks that the key tap and the drag monitor still work.
+    private static let watchdogInterval: Duration = .seconds(3)
+    /// After wake / session switch the system needs a moment before a new tap works reliably.
+    private static let wakeRestartDelay: Duration = .seconds(1)
 
-    init(permission: AccessibilityPermission, jobCenter: JobCenter) {
+    private var watchdog: Task<Void, Never>?
+
+    init(permission: AccessibilityPermission, jobCenter: JobCenter, status: MonitorStatus) {
         self.permission = permission
         self.jobCenter = jobCenter
+        self.status = status
         fileActions = FileActionRunner(jobCenter: jobCenter)
         pager = WheelPager(pageCount: model.pages.count)
     }
@@ -47,6 +55,63 @@ final class WheelController {
         permission.onTrustChange = { [weak self] trusted in self?.updateKeyMonitor(trusted: trusted) }
         updateKeyMonitor(trusted: permission.isTrusted)
         observeSystemChanges()
+        status.restart = { [weak self] in self?.restartMonitors(reason: "menu „Restartovat sledování“") }
+        startWatchdog()
+        refreshStatus()
+    }
+
+    // MARK: - Watchdog
+
+    /// Every few seconds: if the key tap was switched off or died, or the drag monitor is gone, bring them back.
+    /// The menu bar shows the result (✓ active / ⚠ reason).
+    private func startWatchdog() {
+        watchdog?.cancel()
+        watchdog = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.watchdogInterval)
+                guard let self, !Task.isCancelled else { return }
+                self.checkMonitors()
+            }
+        }
+    }
+
+    private func checkMonitors() {
+        permission.refresh()
+        // Never rebuild the tap under an open wheel – it would drop the Shift / Q / E state mid-gesture.
+        guard !isOpen, permission.isTrusted else {
+            refreshStatus()
+            return
+        }
+        let before = keyMonitor.health
+        if before != .healthy {
+            let after = keyMonitor.repair()
+            Log.keys.notice("Watchdog: key tap was \(String(describing: before), privacy: .public), now \(String(describing: after), privacy: .public)")
+        }
+        if !dragMonitor.isRunning {
+            dragMonitor.start()
+            Log.drag.notice("Watchdog: drag monitor restarted")
+        }
+        refreshStatus()
+    }
+
+    /// Stops and recreates both monitors (menu item, wake from sleep, session switch).
+    func restartMonitors(reason: String) {
+        Log.app.notice("Restarting gesture monitoring: \(reason, privacy: .public)")
+        close(reason: "monitors restarting")
+        dragMonitor.stop()
+        dragMonitor.start()
+        keyMonitor.stop()
+        permission.refresh()
+        if permission.isTrusted {
+            keyMonitor.start()
+        }
+        refreshStatus()
+    }
+
+    private func refreshStatus() {
+        status.update(MonitorState.evaluate(
+            trusted: permission.isTrusted, keyTap: keyMonitor.health, dragMonitorRunning: dragMonitor.isRunning
+        ))
     }
 
     /// A display being plugged in / out or the Mac going to sleep invalidates the wheel's position – close it.
@@ -61,6 +126,18 @@ final class WheelController {
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main, using: close)
         }
+        // After waking up or switching back to this user, event taps can be dead without telling us – rebuild them.
+        let restart: @Sendable (Notification) -> Void = { [weak self] note in
+            let reason = note.name.rawValue
+            Task { @MainActor in
+                try? await Task.sleep(for: Self.wakeRestartDelay)
+                self?.restartMonitors(reason: reason)
+            }
+        }
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,
+                     NSWorkspace.sessionDidBecomeActiveNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main, using: restart)
+        }
     }
 
     private func updateKeyMonitor(trusted: Bool) {
@@ -70,6 +147,7 @@ final class WheelController {
             close(reason: "accessibility revoked")
             keyMonitor.stop()
         }
+        refreshStatus()
     }
 
     // MARK: - Gesture
@@ -104,7 +182,11 @@ final class WheelController {
 
     private func shiftChanged(_ isDown: Bool) {
         if isDown {
-            if draggedURLs != nil { open() }
+            if draggedURLs != nil {
+                open()
+            } else {
+                Log.wheel.debug("Shift pressed without a file drag")
+            }
         } else if isOpen, !UserDefaults.standard.bool(forKey: SettingsKey.keepWheelOnShiftRelease.rawValue) {
             close(reason: "Shift released")
         }
@@ -122,7 +204,16 @@ final class WheelController {
     // MARK: - Open / close
 
     private func open() {
-        guard !isOpen, let urls = draggedURLs, let panel, keyMonitor.isRunning else { return }
+        guard !isOpen else { return }
+        guard let urls = draggedURLs, let panel else {
+            Log.wheel.notice("Wheel not opened: no file drag in progress")
+            return
+        }
+        guard keyMonitor.isRunning else {
+            Log.wheel.error("Wheel not opened: key tap is not running (\(String(describing: self.keyMonitor.health), privacy: .public))")
+            refreshStatus()
+            return
+        }
         isOpen = true
         generation += 1
         openURLs = urls
@@ -163,7 +254,7 @@ final class WheelController {
         withAnimation(motion.animation(duration: 0.25, bounce: 0.2)) {
             model.isPresented = true
         }
-        Log.wheel.debug("Wheel opened on page \(self.pager.index)")
+        Log.wheel.notice("Wheel opened on page \(self.pager.index) for \(urls.count) item(s)")
     }
 
     private func close(reason: String) {
@@ -184,7 +275,7 @@ final class WheelController {
             guard let self, self.generation == expected else { return }
             self.panel?.orderOut(nil)
         }
-        Log.wheel.debug("Wheel closed: \(reason, privacy: .public)")
+        Log.wheel.notice("Wheel closed: \(reason, privacy: .public)")
     }
 
     private func switchPage(_ step: (inout WheelPager) -> Void) {
