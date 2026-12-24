@@ -180,6 +180,7 @@ final class ProgressHUDController {
         panel.hasShadow = false
         panel.level = .floating
         panel.hidesOnDeactivate = false
+        panel.canHide = false
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         let host = NSHostingView(rootView: ProgressHUDView(model: model))

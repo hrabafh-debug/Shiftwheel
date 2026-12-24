@@ -26,6 +26,17 @@ enum OutputNamer {
         return shortened + labelPart + counter + dotExtension
     }
 
+    /// Name of the original without its extension – and without a left-over one from an earlier conversion or a web
+    /// download: `0x0.jpg.webp` → `0x0`, so the PDF is `0x0.pdf`, not the fake-looking `0x0.jpg.pdf`.
+    static func outputStem(for input: URL) -> String {
+        let stem = input.deletingPathExtension().lastPathComponent
+        let inner = (stem as NSString).pathExtension.lowercased()
+        let known = inner == "jpeg" || inner == "tif" || ImageFormat.allCases.contains { $0.fileExtension == inner }
+            || MediaFormat(fileExtension: inner) != nil || DocumentFormat(fileExtension: inner) != nil
+        let bare = (stem as NSString).deletingPathExtension
+        return known && !bare.isEmpty ? bare : stem
+    }
+
     /// First free name according to `exists` (pure; used by tests and as a preview).
     static func destination(
         for input: URL,
@@ -37,7 +48,7 @@ enum OutputNamer {
         exists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }
     ) -> URL {
         let directory = folder ?? input.deletingLastPathComponent()
-        let stem = input.deletingPathExtension().lastPathComponent
+        let stem = outputStem(for: input)
         for attempt in 1...maxAttempts {
             let candidate = directory.appendingPathComponent(
                 candidateName(stem: stem, extension: ext, attempt: attempt, label: label, suffix: suffix, collision: collision),
@@ -58,7 +69,7 @@ enum OutputNamer {
         suffix: String = "", collision: CollisionStyle = .space
     ) throws -> URL {
         try claim(
-            stem: input.deletingPathExtension().lastPathComponent, extension: ext,
+            stem: outputStem(for: input), extension: ext,
             in: folder ?? input.deletingLastPathComponent(), isDirectory: isDirectory, label: label,
             suffix: suffix, collision: collision
         )

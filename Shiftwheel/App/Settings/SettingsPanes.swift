@@ -192,17 +192,3 @@ struct AboutSettingsPane: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
-
-struct ComingSoonPane: View {
-    let symbol: String
-    let title: String
-    let message: String
-
-    var body: some View {
-        ContentUnavailableView {
-            Label(title, systemImage: symbol)
-        } description: {
-            Text(message)
-        }
-    }
-}

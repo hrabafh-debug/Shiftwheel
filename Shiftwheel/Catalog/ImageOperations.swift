@@ -72,7 +72,7 @@ struct CombineImagesToPDFOperation: Operation {
         }
         let destination = try await context.claimOutput(for: first, extension: ImageFormat.pdf.fileExtension)
         do {
-            try ImageEngine.combineToPDF(inputs, destination: destination, progress: context.reportProgress)
+            try ImageEngine.combineToPDF(inputs, destination: destination, options: context.imageOptions, progress: context.reportProgress)
             context.completeOutput(destination)
             return [destination]
         } catch {

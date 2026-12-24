@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Document / spreadsheet / presentation conversion. `DocumentPlan` chooses the route:
@@ -93,6 +94,17 @@ enum DocumentEngine {
             baseURL = input.deletingLastPathComponent()   // so relative images in the Markdown still resolve
         }
 
+        if target == .pdf, sourceFormat == .html {
+            do {
+                try await webKitPDF(source, original: input, workspace: workspace, destination: destination)
+                return
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                Log.engine.error("WebKit could not make the PDF, using the text layout: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+
         if target == .pdf {
             var rtf = source
             if sourceFormat != .rtf {
@@ -105,6 +117,46 @@ enum DocumentEngine {
         } else {
             try await runTextutil(source, sourceFormat: sourceFormat, format: target.fileExtension, output: destination, baseURL: baseURL)
         }
+    }
+
+    /// Lays the page out with WebKit. It loads a copy with a `<base>` pointing to the original's folder, so relative
+    /// pictures and styles are found wherever they are (`../css` too), and Czech letters survive a missing charset.
+    private static func webKitPDF(
+        _ html: URL, original: URL, workspace: TemporaryWorkspace, destination: URL
+    ) async throws {
+        let folder = original.deletingLastPathComponent()
+        let page = workspace.url.appendingPathComponent("page.html")
+        try write(try pageForWebKit(html, folder: folder), to: page)
+        let output = workspace.url.appendingPathComponent("page.pdf")
+        // The copy lives in the scratch folder and its pictures next to the original.
+        try await WebPDFRenderer.render(html: page, readAccess: URL(fileURLWithPath: "/"), to: output)
+        try Task.checkCancellation()
+        guard let pdf = CGPDFDocument(output as CFURL), pdf.numberOfPages > 0 else { throw JobError.cannotEncode("PDF") }
+        try write(try Data(contentsOf: output), to: destination)
+    }
+
+    private static func pageForWebKit(_ html: URL, folder: URL) throws -> Data {
+        var data = try Data(contentsOf: html)
+        var charset = ""
+        if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]) {
+            guard let text = String(data: data, encoding: .utf16) else { throw JobError.corrupt }
+            data = Data(text.utf8)
+            charset = "<meta charset=\"utf-8\">"
+        } else if data.starts(with: [0xEF, 0xBB, 0xBF]) {
+            data = Data(data.dropFirst(3))
+            charset = "<meta charset=\"utf-8\">"
+        } else if !TextutilArguments.declaresCharset(data.prefix(4096)) {
+            data = Data(try readText(html).utf8)
+            charset = "<meta charset=\"utf-8\">"
+        }
+        // Read access is wide, so a downloaded page must not be able to embed other local documents.
+        let policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"frame-src 'none'; object-src 'none'\">"
+        // The doctype has to stay first, or WebKit falls into quirks mode and lays the page out differently.
+        let head = String(decoding: data.prefix(1024), as: UTF8.self)
+        let doctype = head.range(of: "<!doctype html", options: .caseInsensitive) == nil ? "" : "<!DOCTYPE html>"
+        // Percent-encoded, so plain ASCII in front of a page in any declared encoding.
+        let base = folder.absoluteString.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "\"", with: "&quot;")
+        return Data("\(doctype)\(charset)\(policy)<base href=\"\(base)\">\n".utf8) + data
     }
 
     private static func runTextutil(

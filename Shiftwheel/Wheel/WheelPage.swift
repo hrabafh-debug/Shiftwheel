@@ -38,8 +38,19 @@ struct WheelSegment: Identifiable, Sendable {
 struct WheelPage: Sendable {
     let kind: PageKind
     let segments: [WheelSegment]
+    /// Name of a page the user made; the built-in pages are named after their kind.
+    var customTitle: String?
+    /// What `lastUsedPage` stores.
+    var persistentID: Int
 
-    var title: String { kind.title }
+    init(kind: PageKind, segments: [WheelSegment], customTitle: String? = nil, persistentID: Int? = nil) {
+        self.kind = kind
+        self.segments = segments
+        self.customTitle = customTitle
+        self.persistentID = persistentID ?? kind.rawValue
+    }
+
+    var title: String { customTitle ?? kind.title }
     var items: [WheelDisplayItem] { segments.map(\.item) }
 
     static let empty = WheelPage(kind: .actions, segments: [])
@@ -84,9 +95,14 @@ enum WheelCatalog {
         forKinds kinds: [FileKind], availability: ToolAvailability, configuration: WheelConfiguration
     ) -> [WheelPage] {
         let categories = WheelFileCategory.categories(for: kinds)
+        // A mixed selection has no wheel of its own – it gets the built-in one.
+        if categories.count == 1, let own = configuration.customPages(for: categories[0]) {
+            return customPages(own, kinds: kinds, availability: availability, hidesUnavailable: configuration.hidesUnavailable)
+        }
         func offers(for page: PageKind) -> [OfferedOperation] {
             configuration.arranged(
-                OperationCatalog.offers(for: kinds, page: page, availability: availability),
+                OperationCatalog.offers(for: kinds, page: page, availability: availability)
+                    .filter { $0.isEnabled || !configuration.hidesUnavailable },
                 id: { $0.operation.id }, page: page, categories: categories
             )
         }

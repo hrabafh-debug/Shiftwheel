@@ -28,6 +28,8 @@ final class WheelPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isFloatingPanel = true
         hidesOnDeactivate = false
+        // Hiding the app (⌘H in the settings) must not take the wheel with it.
+        canHide = false
         becomesKeyOnlyIfNeeded = true
         isReleasedWhenClosed = false
         isMovable = false

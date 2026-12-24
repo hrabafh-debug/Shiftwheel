@@ -17,6 +17,7 @@ final class WheelController {
 
     /// Items of the file drag in progress (nil when no file is being dragged).
     private var draggedURLs: [URL]?
+    private var shift = ShiftLatch()
     private var dragSummary = ""
     private var openURLs: [URL] = []
     private var isOpen = false
@@ -48,6 +49,7 @@ final class WheelController {
 
         dragMonitor.onFileDragBegan = { [weak self] urls in self?.fileDragBegan(urls) }
         dragMonitor.onDragEnded = { [weak self] in self?.dragEnded() }
+        dragMonitor.onFileDragTick = { [weak self] in self?.dragTick() }
         dragMonitor.start()
 
         keyMonitor.onShiftChange = { [weak self] isDown in self?.shiftChanged(isDown) }
@@ -158,37 +160,65 @@ final class WheelController {
         if !keyMonitor.isRunning, permission.isTrusted {
             keyMonitor.start()
         }
-        // Shift may already be held when the drag starts.
-        if keyMonitor.isShiftDown || NSEvent.modifierFlags.contains(.shift) {
+        // Shift may already be held when the drag starts – any earlier press counts for this drag again.
+        shift = ShiftLatch()
+        if NSEvent.modifierFlags.contains(.shift) {
+            _ = shift.update(isDown: true)
             open()
+        }
+    }
+
+    /// Runs with every mouse move of a file drag. Reads Shift directly, in case the key tap missed it, and follows
+    /// the pointer itself, in case the drag events do not reach the panel.
+    private func dragTick() {
+        apply(shift.poll(isDown: NSEvent.modifierFlags.contains(.shift)))
+        guard isOpen, let panel else { return }
+        let mouse = NSEvent.mouseLocation
+        if panel.frame.contains(mouse) {
+            _ = wheelDragMoved(to: panel.convertPoint(fromScreen: mouse))
+        } else {
+            wheelDragExited()
         }
     }
 
     private func dragEnded() {
         draggedURLs = nil
         guard isOpen, let panel else { return }
-        guard panel.frame.contains(NSEvent.mouseLocation) else {
+        let mouse = NSEvent.mouseLocation
+        guard panel.frame.contains(mouse) else {
             close(reason: "drag ended outside the wheel")
             return
         }
         // Released over the wheel: the drop callbacks may still be on their way – give them a moment.
         let expected = generation
+        let point = panel.convertPoint(fromScreen: mouse)
         Task { [weak self] in
             try? await Task.sleep(for: Self.dropGracePeriod)
             guard let self, self.isOpen, self.generation == expected else { return }
-            self.close(reason: "no drop arrived")
+            // The system did not deliver the drop, but the files were released over a petal: run it anyway.
+            if self.segmentIndex(at: point, pageIndex: self.pager.index) != nil {
+                Log.wheel.notice("No drop callback arrived; running the petal under the pointer")
+                _ = self.wheelPerformDrop(at: point, urls: self.openURLs)
+            } else {
+                self.close(reason: "released outside the petals")
+            }
         }
     }
 
     private func shiftChanged(_ isDown: Bool) {
-        if isDown {
-            if draggedURLs != nil {
-                open()
-            } else {
-                Log.wheel.debug("Shift pressed without a file drag")
+        apply(shift.update(isDown: isDown))
+    }
+
+    private func apply(_ change: ShiftLatch.Change?) {
+        switch change {
+        case .pressed:
+            if draggedURLs != nil { open() }
+        case .released:
+            if isOpen, !UserDefaults.standard.bool(forKey: SettingsKey.keepWheelOnShiftRelease.rawValue) {
+                close(reason: "Shift released")
             }
-        } else if isOpen, !UserDefaults.standard.bool(forKey: SettingsKey.keepWheelOnShiftRelease.rawValue) {
-            close(reason: "Shift released")
+        case nil:
+            break
         }
     }
 
@@ -209,10 +239,11 @@ final class WheelController {
             Log.wheel.notice("Wheel not opened: no file drag in progress")
             return
         }
-        guard keyMonitor.isRunning else {
-            Log.wheel.error("Wheel not opened: key tap is not running (\(String(describing: self.keyMonitor.health), privacy: .public))")
+        if keyMonitor.health != .healthy {
+            // The wheel itself works without the tap (Shift is read during the drag); only Q / E / Esc need it.
+            let health = keyMonitor.repair()
+            Log.wheel.notice("Key tap was not working when the wheel opened, now \(String(describing: health), privacy: .public)")
             refreshStatus()
-            return
         }
         isOpen = true
         generation += 1
@@ -226,8 +257,8 @@ final class WheelController {
         // „Převést“ is left out when nothing can be converted, so the stored page is resolved by kind, not by index.
         let preferences = PreferencesStore.shared.current
         let pages = WheelCatalog.pages(for: urls, availability: .current(), configuration: preferences.wheels)
-        let lastUsedKind = (defaults.object(forKey: SettingsKey.lastUsedPage.rawValue) as? Int).flatMap(PageKind.init(rawValue:))
-        let lastUsed = lastUsedKind.flatMap { kind in pages.firstIndex { $0.kind == kind } }
+        let lastUsedID = defaults.object(forKey: SettingsKey.lastUsedPage.rawValue) as? Int
+        let lastUsed = lastUsedID.flatMap { id in pages.firstIndex { $0.persistentID == id } }
         pager = WheelPager(
             pageCount: pages.count,
             index: WheelPager.openingIndex(for: setting, lastUsed: lastUsed, pageCount: pages.count)
@@ -384,7 +415,7 @@ extension WheelController: WheelDropDelegate {
               model.currentPage.segments.indices.contains(index) else { return false }
         let segment = model.currentPage.segments[index]
         guard segment.isEnabled else { return false }
-        UserDefaults.standard.set(model.currentPage.kind.rawValue, forKey: SettingsKey.lastUsedPage.rawValue)
+        UserDefaults.standard.set(model.currentPage.persistentID, forKey: SettingsKey.lastUsedPage.rawValue)
         return run(segment, urls: urls.isEmpty ? openURLs : urls)
     }
 

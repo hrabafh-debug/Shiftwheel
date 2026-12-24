@@ -8,7 +8,7 @@ enum SettingsKey: String {
     case wheelScale
     case openingPage
     case keepWheelOnShiftRelease
-    /// Index of the page where the last action ran (for OpeningPage.lastUsed).
+    /// `WheelPage.persistentID` of the page where the last action ran (for OpeningPage.lastUsed).
     case lastUsedPage
     /// Paths of the folders last picked for „Kopírovat do…“ / „Přesunout do…“, newest first.
     case recentDestinations
@@ -23,8 +23,8 @@ enum OpeningPage: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .convert: "Vždy Převést"
-        case .lastUsed: "Naposledy použité"
+        case .convert: "Vždy první stránku"
+        case .lastUsed: "Naposledy použitou stránku"
         }
     }
 }

@@ -74,12 +74,14 @@ struct WheelAppearanceModelTests {
         appearance.cornerRadius = -5
         appearance.fontScale = .nan
         appearance.discOpacity = 0.1
+        appearance.petalOpacity = -3
         appearance.accent.customHex = 0xFF12_3456
         let clean = appearance.sanitized()
         #expect(clean.gap == 12)
         #expect(clean.cornerRadius == 0)
         #expect(clean.fontScale == 1)
-        #expect(clean.discOpacity == 0.5)
+        #expect(clean.discOpacity == 0.1)
+        #expect(clean.petalOpacity == WheelAppearance.petalOpacityRange.lowerBound)
         #expect(clean.accent.customHex == 0x123456)
     }
 
@@ -256,9 +258,11 @@ struct WheelAppearanceContrastTests {
                 for backdrop in Self.backdrops {
                     let context = "\(theme) dark:\(systemIsDark) opacity:\(opacity) backdrop:\(String(backdrop, radix: 16))"
                     let segment = palette.segmentColor(over: backdrop)
-                    #expect(Contrast.ratio(palette.labelColor(over: backdrop), segment) >= 4.5, "petal \(context)")
-
-                    #expect(Contrast.ratio(palette.textHex, palette.pillColor(over: backdrop)) >= 4.5, "centre \(context)")
+                    // A surface that lets the desktop through gets a halo around the text instead.
+                    if !palette.needsTextHalo {
+                        #expect(Contrast.ratio(palette.labelColor(over: backdrop), segment) >= 4.5, "petal \(context)")
+                        #expect(Contrast.ratio(palette.textHex, palette.pillColor(over: backdrop)) >= 4.5, "centre \(context)")
+                    }
                     let plate = palette.hintPlateColor(over: backdrop)
                     let arrows = Contrast.blend(palette.textHex, opacity: palette.secondaryTextOpacity, over: plate)
                     #expect(Contrast.ratio(palette.textHex, plate) >= 4.5, "hint \(context)")
@@ -268,8 +272,15 @@ struct WheelAppearanceContrastTests {
         }
     }
 
-    @Test func glassTintNeverGetsTooThin() {
-        #expect(WheelPalette.glassTint(for: WheelAppearance.discOpacityRange.lowerBound) >= 0.62)
-        #expect(WheelPalette.glassTint(for: 1) <= 1)
+    @Test func opacityReachesFullTransparencyAndTextGetsAHalo() {
+        #expect(WheelAppearance.discOpacityRange.lowerBound == 0)
+        #expect(WheelPalette.glassTint(for: 0) == 0)
+        for theme in WheelTheme.allCases {
+            let palette = WheelPalette.resolve(
+                theme: theme, accentHex: ThemeHex.accent, discOpacity: 0, petalOpacity: 0, systemIsDark: true
+            )
+            #expect(palette.needsTextHalo, "\(theme)")
+        }
+        #expect(!WheelPalette.resolve(theme: .dark, accentHex: ThemeHex.accent, discOpacity: 1, systemIsDark: true).needsTextHalo)
     }
 }

@@ -43,6 +43,17 @@ struct QualitySettingsPane: View {
             }
 
             Section {
+                Picker("Velikost stránky", selection: model.binding(\.quality.pdfPage)) {
+                    ForEach(PDFPageStyle.allCases) { Text($0.title).tag($0) }
+                }
+                Toggle("Zachovat průhledné pozadí", isOn: model.binding(\.quality.pdfKeepsTransparency))
+            } header: {
+                Text("Obrázky → PDF")
+            } footer: {
+                note("Platí i pro JEDNO PDF. Průhledné místo se v prohlížečích PDF ukáže jako bílý papír, ale při vložení jinam zůstane průhledné.")
+            }
+
+            Section {
                 intRow("Rozlišení stránek (dpi)", \.quality.pdfRenderDPI, range: QualitySettings.dpiRange, step: 12) { "\($0)" }
             } header: {
                 Text("PDF → obrázky")

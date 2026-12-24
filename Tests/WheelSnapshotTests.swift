@@ -15,8 +15,8 @@ struct WheelSnapshotTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
         for (name, scheme) in [("dark-system", NSAppearance.Name.darkAqua), ("light-system", .aqua)] {
-            let view = SnapshotGrid().frame(width: 1240, height: 1180)
-            let data = try render(view, size: CGSize(width: 1240, height: 1180), appearance: scheme)
+            let view = SnapshotGrid().frame(width: 1240, height: 1490)
+            let data = try render(view, size: CGSize(width: 1240, height: 1490), appearance: scheme)
             try data.write(to: folder.appendingPathComponent("wheel-appearance-\(name).png"))
         }
     }

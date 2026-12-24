@@ -138,7 +138,41 @@ struct ImageEngineTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let input = try write(try makeImage(), as: .png, to: folder.appendingPathComponent("a.png"))
         let output = try await convert(input, to: .pdf, in: folder)
-        #expect(PDFDocument(url: output)?.pageCount == 1)
+        let document = try #require(PDFDocument(url: output))
+        #expect(document.pageCount == 1)
+        #expect(try Data(contentsOf: output).prefix(5) == Data("%PDF-".utf8))
+        // The page is the picture: same proportions, no margins.
+        let bounds = try #require(document.page(at: 0)?.bounds(for: .mediaBox))
+        #expect(abs(bounds.width / bounds.height - 48.0 / 32.0) < 0.01)
+    }
+
+    @Test func pdfKeepsTransparencyUnlessTurnedOff() throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let input = try write(try makeImage(), as: .png, to: folder.appendingPathComponent("a.png"))
+        func alphaRange(_ options: ImageEngine.Options) throws -> (min: UInt8, max: UInt8) {
+            let output = folder.appendingPathComponent(UUID().uuidString + ".pdf")
+            try ImageEngine.combineToPDF([input], destination: output, options: options)
+            let page = try #require(CGPDFDocument(output as CFURL)?.page(at: 1))
+            let context = try #require(CGContext(
+                data: nil, width: 48, height: 32, bitsPerComponent: 8, bytesPerRow: 48 * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.drawPDFPage(page)
+            let data = try #require(context.data)
+            let bytes = UnsafeRawBufferPointer(start: data, count: 48 * 32 * 4)
+            let alphas = stride(from: 3, to: bytes.count, by: 4).map { bytes[$0] }
+            return (try #require(alphas.min()), try #require(alphas.max()))
+        }
+        #expect(try alphaRange(.init()).min == 0)
+        #expect(try alphaRange(.init(pdfKeepsTransparency: false)).min == 255)
+    }
+
+    @Test func imagePageFollowsResolutionAndIsCapped() {
+        #expect(ImageEngine.imagePageSize(pixels: CGSize(width: 600, height: 300), dpi: 300) == CGSize(width: 144, height: 72))
+        #expect(ImageEngine.imagePageSize(pixels: CGSize(width: 416, height: 416), dpi: 0) == CGSize(width: 416, height: 416))
+        let huge = ImageEngine.imagePageSize(pixels: CGSize(width: 8000, height: 4000), dpi: 72)
+        #expect(abs(huge.width - 1190.55) < 0.01 && abs(huge.width / huge.height - 2) < 0.001)
     }
 
     @Test func combinesSeveralImagesIntoOnePDF() throws {
@@ -150,7 +184,7 @@ struct ImageEngineTests {
             try write(try makeImage(), as: .tiff, to: folder.appendingPathComponent("3.tiff")),
         ]
         let output = folder.appendingPathComponent("all.pdf")
-        try ImageEngine.combineToPDF(inputs, destination: output)
+        try ImageEngine.combineToPDF(inputs, destination: output, options: .init(pdfPage: .a4))
         let document = try #require(PDFDocument(url: output))
         #expect(document.pageCount == 3)
         // Every page is A4, portrait or landscape to follow the image.
@@ -175,6 +209,15 @@ struct ImageEngineTests {
 
         let tiny = ImageEngine.pdfPlacement(forImageSize: CGSize(width: 10, height: 10))
         #expect(abs(tiny.image.width - (595.276 - 72)) < 0.01)  // small images are scaled up to fit
+    }
+
+    @Test(arguments: [10, 20, 40, 100, 200, 400, 600, 1000, 3000])
+    func icnsWorksForEverySourceSize(side: Int) async throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let input = try write(try makeImage(width: side, height: side / 2), as: .png, to: folder.appendingPathComponent("logo.png"))
+        let icon = try read(try await convert(input, to: .icns, in: folder))
+        #expect(icon.width == icon.height && icon.width >= min(side, 1024))
     }
 
     @Test(arguments: [ImageFormat.ico, .icns])

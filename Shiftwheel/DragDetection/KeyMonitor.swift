@@ -30,7 +30,6 @@ final class KeyMonitor {
 
     /// While true, Q/E/Esc key events are consumed.
     var isWheelOpen = false
-    private(set) var isShiftDown = false
 
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
@@ -97,7 +96,6 @@ final class KeyMonitor {
         CGEvent.tapEnable(tap: tap, enable: true)
         self.tap = tap
         runLoopSource = source
-        isShiftDown = NSEvent.modifierFlags.contains(.shift)
         Log.keys.notice("Key event tap started")
         return true
     }
@@ -114,7 +112,6 @@ final class KeyMonitor {
         self.tap = nil
         runLoopSource = nil
         swallowedKeyCodes.removeAll()
-        isShiftDown = false
         Log.keys.notice("Key event tap stopped")
     }
 
@@ -128,11 +125,8 @@ final class KeyMonitor {
             Log.keys.notice("Key event tap was disabled by the system; re-enabled")
             return false
         case .flagsChanged:
-            let shift = flags.contains(.maskShift)
-            if shift != isShiftDown {
-                isShiftDown = shift
-                onShiftChange?(shift)
-            }
+            // Every reading is passed on; `ShiftLatch` decides what is a change.
+            onShiftChange?(flags.contains(.maskShift))
             return false
         case .keyDown:
             guard isWheelOpen, let key = WheelKey(keyCode: keyCode) else { return false }

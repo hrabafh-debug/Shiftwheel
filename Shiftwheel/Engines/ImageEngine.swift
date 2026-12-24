@@ -2,6 +2,20 @@ import AppKit
 import CoreGraphics
 import ImageIO
 
+/// Page size of a PDF made from pictures.
+enum PDFPageStyle: String, Codable, CaseIterable, Sendable, Identifiable {
+    case image, a4
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .image: "Přesně podle obrázku"
+        case .a4: "A4 s okraji"
+        }
+    }
+}
+
 /// Image conversion on ImageIO / CoreGraphics; WebP goes through `cwebp`.
 /// Input may be any raster image ImageIO reads, RAW, SVG and PDF (first page). Pixels are rotated according to
 /// EXIF orientation on load (and the orientation tag reset), colour profiles travel with the image.
@@ -13,6 +27,10 @@ enum ImageEngine {
         var webpQuality = 85
         /// Resolution PDF pages are rendered at when a PDF is read as an image.
         var pdfRenderDPI = 300.0
+        /// Page an image gets when it is converted to PDF.
+        var pdfPage = PDFPageStyle.image
+        /// Leave transparent areas of the image transparent in the PDF (white paper otherwise).
+        var pdfKeepsTransparency = true
     }
 
     struct LoadedImage {
@@ -51,7 +69,7 @@ enum ImageEngine {
         try Task.checkCancellation()
         switch format {
         case .pdf:
-            try writePDF([loaded], to: destination)
+            try writePDF([loaded], to: destination, options: options)
         case .webp:
             try await writeWebP(loaded, to: destination, quality: options.webpQuality, tools: tools)
         default:
@@ -61,14 +79,16 @@ enum ImageEngine {
     }
 
     /// One PDF page per image, in the given order.
-    static func combineToPDF(_ inputs: [URL], destination: URL, progress: @Sendable (Double) -> Void = { _ in }) throws {
+    static func combineToPDF(
+        _ inputs: [URL], destination: URL, options: Options = .init(), progress: @Sendable (Double) -> Void = { _ in }
+    ) throws {
         var pages: [LoadedImage] = []
         for (index, input) in inputs.enumerated() {
             try Task.checkCancellation()
             pages.append(try load(input))
             progress(Double(index + 1) / Double(inputs.count + 1))
         }
-        try writePDF(pages, to: destination)
+        try writePDF(pages, to: destination, options: options)
         progress(1)
     }
 
@@ -201,6 +221,10 @@ enum ImageEngine {
         case .jpeg: properties[kCGImageDestinationLossyCompressionQuality] = options.jpegQuality
         case .heic: properties[kCGImageDestinationLossyCompressionQuality] = options.heicQuality
         case .avif: properties[kCGImageDestinationLossyCompressionQuality] = options.avifQuality
+        case .icns where image.width == 64 || image.width == 1024:
+            // These two sizes exist in ICNS only as „@2x“ variants; without 144 DPI ImageIO refuses to write them.
+            properties[kCGImagePropertyDPIWidth] = 144
+            properties[kCGImagePropertyDPIHeight] = 144
         default: break
         }
         CGImageDestinationAddImage(destination, image, properties as CFDictionary)
@@ -250,7 +274,6 @@ enum ImageEngine {
         }
     }
 
-    /// Page size = pixels at the image's DPI (at least 36), longest side capped at A2.
     /// A4 in PostScript points.
     static let a4PageSize = CGSize(width: 595.276, height: 841.89)
     /// Page margin around the image (0.5 in).
@@ -273,18 +296,41 @@ enum ImageEngine {
         return (page, CGRect(origin: origin, size: fitted))
     }
 
-    /// One A4 page per image, the image fitted inside the margins on white.
-    private static func writePDF(_ pages: [LoadedImage], to url: URL) throws {
+    /// Longest side of a page made to fit its image (A3); only the page gets smaller, no pixels are lost.
+    static let maxImagePageSide = 1190.55
+
+    /// A page exactly as large as the image at its own resolution – no margins, nothing scaled up.
+    static func imagePageSize(pixels size: CGSize, dpi: Double) -> CGSize {
+        let resolution = dpi.isFinite && dpi >= 36 ? dpi : 72
+        let natural = CGSize(width: size.width * 72 / resolution, height: size.height * 72 / resolution)
+        let scale = min(1, maxImagePageSide / max(natural.width, natural.height, 1))
+        return CGSize(width: max(natural.width * scale, 1), height: max(natural.height * scale, 1))
+    }
+
+    /// One page per image.
+    private static func writePDF(_ pages: [LoadedImage], to url: URL, options: Options) throws {
         guard let context = CGContext(url as CFURL, mediaBox: nil, nil) else { throw JobError.cannotEncode("PDF") }
         for page in pages {
             try Task.checkCancellation()
-            let placement = pdfPlacement(forImageSize: CGSize(width: page.image.width, height: page.image.height))
-            var box = placement.page
+            let pixels = CGSize(width: page.image.width, height: page.image.height)
+            var box: CGRect
+            let imageRect: CGRect
+            switch options.pdfPage {
+            case .image:
+                box = CGRect(origin: .zero, size: imagePageSize(pixels: pixels, dpi: page.dpi))
+                imageRect = box
+            case .a4:
+                let placement = pdfPlacement(forImageSize: pixels)
+                box = placement.page
+                imageRect = placement.image
+            }
             context.beginPage(mediaBox: &box)
-            context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
-            context.fill(box)
+            if !options.pdfKeepsTransparency {
+                context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+                context.fill(box)
+            }
             context.interpolationQuality = .high
-            context.draw(page.image, in: placement.image)
+            context.draw(page.image, in: imageRect)
             context.endPage()
         }
         context.closePDF()

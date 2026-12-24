@@ -136,4 +136,12 @@ struct OutputNamerTests {
             try await resolver.claim(for: readOnly.appendingPathComponent("a.png"), extension: "jpg")
         }
     }
+
+    @Test(arguments: [
+        ("0x0.jpg.webp", "0x0"), ("foto.JPEG.png", "foto"), ("zápis.md.html", "zápis"), ("klip.mov.mp4", "klip"),
+        ("verze 1.2.png", "verze 1.2"), ("smlouva.final.docx", "smlouva.final"), (".jpg.png", ".jpg"), ("foto.png", "foto"),
+    ])
+    func leftOverExtensionIsDropped(name: String, stem: String) {
+        #expect(OutputNamer.outputStem(for: URL(fileURLWithPath: "/tmp/\(name)")) == stem)
+    }
 }

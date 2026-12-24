@@ -7,7 +7,7 @@ import Foundation
 // The wheel size stays in `SettingsKey.wheelScale`, where it has always been.
 
 enum WheelTheme: String, Codable, CaseIterable, Sendable, Identifiable {
-    case dark, light, system, glass
+    case dark, light, system, glass, clear
 
     var id: String { rawValue }
 
@@ -17,6 +17,7 @@ enum WheelTheme: String, Codable, CaseIterable, Sendable, Identifiable {
         case .light: "Světlý"
         case .system: "Podle systému"
         case .glass: "Sklo"
+        case .clear: "Průhledný"
         }
     }
 }
@@ -204,7 +205,8 @@ struct WheelAppearance: Codable, Equatable, Sendable {
     static let gapRange: ClosedRange<Double> = 0...12
     static let cornerRadiusRange: ClosedRange<Double> = 0...20
     static let fontScaleRange: ClosedRange<Double> = 0.8...1.3
-    static let discOpacityRange: ClosedRange<Double> = 0.5...1
+    static let discOpacityRange: ClosedRange<Double> = 0...1
+    static let petalOpacityRange: ClosedRange<Double> = 0...1
 
     var theme = WheelTheme.dark
     var accent = AccentSetting()
@@ -215,6 +217,8 @@ struct WheelAppearance: Codable, Equatable, Sendable {
     /// Opacity of the disc behind the petals – only the gaps show it, text never sits on it
     /// (for „Sklo“: how strongly the blur is tinted).
     var discOpacity = 1.0
+    /// Opacity of the petals themselves; below `WheelPalette.haloThreshold` their text gets a halo to stay readable.
+    var petalOpacity = 1.0
     var shape = PetalShape.petal
     /// Gap between petals in points at 100 % size.
     var gap = 4.0
@@ -240,6 +244,7 @@ struct WheelAppearance: Codable, Equatable, Sendable {
         toolsAccent = container.lenient(.toolsAccent, fallback.toolsAccent)
         actionsAccent = container.lenient(.actionsAccent, fallback.actionsAccent)
         discOpacity = container.lenient(.discOpacity, fallback.discOpacity)
+        petalOpacity = container.lenient(.petalOpacity, fallback.petalOpacity)
         shape = container.lenient(.shape, fallback.shape)
         gap = container.lenient(.gap, fallback.gap)
         cornerRadius = container.lenient(.cornerRadius, fallback.cornerRadius)
@@ -254,6 +259,7 @@ struct WheelAppearance: Codable, Equatable, Sendable {
     func sanitized() -> WheelAppearance {
         var copy = self
         copy.discOpacity = (discOpacity.isFinite ? discOpacity : 1).clamped(to: Self.discOpacityRange)
+        copy.petalOpacity = (petalOpacity.isFinite ? petalOpacity : 1).clamped(to: Self.petalOpacityRange)
         copy.gap = (gap.isFinite ? gap : 4).clamped(to: Self.gapRange)
         copy.cornerRadius = (cornerRadius.isFinite ? cornerRadius : 10).clamped(to: Self.cornerRadiusRange)
         copy.fontScale = (fontScale.isFinite ? fontScale : 1).clamped(to: Self.fontScaleRange)
@@ -338,10 +344,26 @@ struct WheelPalette: Equatable, Sendable {
     var onAccentHex: UInt32
     var usesBlur: Bool
     var isDark: Bool
+    /// The surface under the text is too thin to guarantee contrast on its own.
+    var needsTextHalo = false
+
+    static let haloThreshold = 0.8
 
     static let dark = WheelPalette.resolve(theme: .dark, accentHex: ThemeHex.accent, discOpacity: 1, systemIsDark: true)
 
-    static func resolve(theme: WheelTheme, accentHex: UInt32, discOpacity: Double, systemIsDark: Bool) -> WheelPalette {
+    static func resolve(
+        theme: WheelTheme, accentHex: UInt32, discOpacity: Double, petalOpacity: Double = 1, systemIsDark: Bool
+    ) -> WheelPalette {
+        var palette = base(theme: theme, accentHex: accentHex, discOpacity: discOpacity, systemIsDark: systemIsDark)
+        palette.segmentOpacity *= petalOpacity
+        let surface = 1 - (1 - palette.discOpacity) * (1 - palette.segmentOpacity)
+        palette.needsTextHalo = surface < haloThreshold
+        // A hard shadow around a disc that is not there would look like dirt.
+        palette.shadowOpacity *= surface
+        return palette
+    }
+
+    private static func base(theme: WheelTheme, accentHex: UInt32, discOpacity: Double, systemIsDark: Bool) -> WheelPalette {
         let resolved: WheelTheme = theme == .system ? (systemIsDark ? .dark : .light) : theme
         let onAccent = Contrast.readableText(on: accentHex)
         switch resolved {
@@ -359,6 +381,13 @@ struct WheelPalette: Equatable, Sendable {
                 textHex: 0xFFFFFF, textOpacity: 0.92, disabledTextOpacity: 0.36, shadowOpacity: 0.35,
                 accentHex: accentHex, onAccentHex: onAccent, usesBlur: true, isDark: true
             )
+        case .clear:
+            return WheelPalette(
+                discHex: 0x000000, discOpacity: 0, segmentHex: 0x000000, segmentOpacity: 0.45,
+                lineHex: 0xFFFFFF, lineOpacity: 0.22, edgeOpacity: 0.3,
+                textHex: 0xFFFFFF, textOpacity: 1, disabledTextOpacity: 0.45, shadowOpacity: 0,
+                accentHex: accentHex, onAccentHex: onAccent, usesBlur: false, isDark: true
+            )
         case .dark, .system:
             return WheelPalette(
                 discHex: ThemeHex.disc, discOpacity: discOpacity, segmentHex: 0x2B2B30, segmentOpacity: 1,
@@ -369,9 +398,10 @@ struct WheelPalette: Equatable, Sendable {
         }
     }
 
-    /// The glass tint never drops below 0.62, so white text stays readable even over a white window behind it.
+    /// How strongly the blur is tinted. At the default the tint alone keeps white text readable over a white window;
+    /// thinner glass relies on the text halo.
     static func glassTint(for discOpacity: Double) -> Double {
-        max(0.62, discOpacity * 0.8)
+        discOpacity * 0.8
     }
 
     // MARK: Effective (opaque) colours for contrast checks
@@ -396,8 +426,8 @@ struct WheelPalette: Equatable, Sendable {
     }
 
     /// Opacity of the page hint plate. Text sits on it, so „Neprůhlednost disku“ does not thin it out
-    /// (only the glass tint, which never drops below 0.62, follows the setting).
-    var hintPlateOpacity: Double { usesBlur ? discOpacity : 0.94 }
+    /// (only the glass tint follows the setting, and never below 0.62).
+    var hintPlateOpacity: Double { usesBlur ? max(0.62, discOpacity) : 0.94 }
 
     func hintPlateColor(over backdrop: UInt32) -> UInt32 {
         Contrast.blend(discHex, opacity: hintPlateOpacity, over: backdrop)
@@ -412,6 +442,6 @@ struct WheelPalette: Equatable, Sendable {
 extension WheelAppearance {
     func palette(for page: PageKind?, systemIsDark: Bool) -> WheelPalette {
         let accent = page.map { accentSetting(for: $0) } ?? accent
-        return WheelPalette.resolve(theme: theme, accentHex: accent.hex, discOpacity: discOpacity, systemIsDark: systemIsDark)
+        return WheelPalette.resolve(theme: theme, accentHex: accent.hex, discOpacity: discOpacity, petalOpacity: petalOpacity, systemIsDark: systemIsDark)
     }
 }

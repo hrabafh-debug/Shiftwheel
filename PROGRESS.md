@@ -444,6 +444,26 @@ proč se kolečko neotevřelo – úroveň `.notice`/`.error`, takže zůstanou 
 Testy: 493 zelených. **Neověřeno:** skutečné uspání/probuzení (nesimulováno, uspalo by Mac), položka Restartovat sledování kliknutím
 (menu bar nejde ovládat bez oprávnění k ovládání obrazovky), vzhled okna nastavení očima.
 
+## Oprava: Kolečka, opakované použití, PDF, vlastní kolečko (23. 12. 2026)
+
+- **Nastavení → Kolečka** rozbíjelo celé okno: panel si řekl o výšku 1565 bodů a vytlačil postranní lištu. Velikost teď
+  určuje okno, ne panel (`sizingOptions = []`, `minWidth/minHeight: 0`). Hlídá `SettingsWindowTests` (skutečné okno, všech 9 panelů).
+- **Kolečko fungovalo jen jednou**: přesná příčina u uživatele není prokázaná (v logu „no drop arrived“). Opravené slabiny:
+  tažení odepsané kvůli pozdě naplněnému pasteboardu, pozdní mouse-down, ztracené puštění Shiftu (`ShiftLatch` + čtení
+  při tažení), nedoručený drop (dílek se spustí i tak), závislost otevření na key tapu, skrytí panelu přes ⌘H.
+- **Vlastní kolečko** (`WheelCustomLayout`): pro každý typ souboru až 6 stránek po 12 dílcích, libovolné pořadí, vlastní
+  popisky a názvy stránek, předvolby skupin jako samostatné dílky. Nedostupný dílek zešedne na místě, nebo se skryje.
+- **Průhlednost**: motiv „Průhledný“, podklad i dílky 0–100 %; tenký povrch dostane kolem textu stín.
+- **PDF**: stránka přesně podle obrázku (volitelně A4 s okraji), zachovaná průhlednost, `0x0.jpg.webp` → `0x0.pdf`.
+  HTML a Markdown sází WebKit (`WebPDFRenderer`, bez JavaScriptu), textutil je záloha. Vzdálené obrázky a styly v HTML se stahují.
+- **ICNS** nešlo uložit z obrázku nad 512 px a z 33–64 px (ImageIO chce u 64 a 1024 px 144 DPI).
+- `EveryPetalTests` pouští každý dílek Převést a Nástroje na skutečných souborech (kromě oken a zápisu do schránky).
+
+## Vydání v0.1.0 (24. 12. 2026)
+
+První GitHub Release: `Shiftwheel-0.1.0-arm64.zip` (`make release` + `ditto -c -k --keepParent`), lokální podpis, bez notarizace.
+518 testů zelených. **Neověřeno:** Release build nebyl před vydáním ručně spuštěn.
+
 ## Projekt hotov – shrnutí a známá omezení
 
 Fáze 1–9 jsou hotové. Shiftwheel umí převod obrázků, videa/audia, PDF, dokumentů, tabulek a archivů, řadu nástrojů, akce (AirDrop, připnutí,

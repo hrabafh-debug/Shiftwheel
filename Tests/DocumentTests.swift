@@ -521,6 +521,78 @@ struct DocumentToPDFTests {
         #expect(try darkPixels(image, from: 0.5, to: 1) == 0)
     }
 
+    @Test func htmlToPDFKeepsStylesAndLocalPictures() async throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // No charset, a background colour, a flex layout and a picture next to the file.
+        try Data(##"<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="#00f"/></svg>"##.utf8)
+            .write(to: folder.appendingPathComponent("modrá.svg"))
+        let html = try writeFile("styl.html", """
+        <!DOCTYPE html><html><body style="margin:0"><script>document.write('SKRIPT')</script>
+        <div style="display:flex"><div style="width:100px;height:100px;background:#f00;-webkit-print-color-adjust:exact"></div>
+        <img src="modrá.svg"></div><p>\(czech)</p></body></html>
+        """, in: folder)
+        let pdf = try await convertDocument(html, to: .pdf, in: folder, tools: noTools)
+        let document = try #require(PDFDocument(url: pdf))
+        #expect(document.pageCount == 1)
+        #expect(document.string?.contains(czech) == true)
+        #expect(document.string?.contains("SKRIPT") == false)
+        let image = try ImageEngine.load(pdf).image
+        #expect(try pixelCount(image) { $0 > 200 && $1 < 80 && $2 < 80 } > 1000, "red box")
+        #expect(try pixelCount(image) { $0 < 80 && $1 < 80 && $2 > 200 } > 1000, "blue picture")
+    }
+
+    @Test func htmlToPDFFindsStylesAboveItsFolderInAnyCharset() async throws {
+        let root = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = root.appendingPathComponent("web & más", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        _ = try writeFile("styl.css", "div { width: 100px; height: 100px; background: #f00; -webkit-print-color-adjust: exact }", in: root)
+        for (charset, encoding) in [("windows-1250", String.Encoding.windowsCP1250), ("utf-8", .utf8)] {
+            let html = folder.appendingPathComponent("\(charset).html")
+            let text = "<!DOCTYPE html><html><head><meta charset=\"\(charset)\"><link rel=\"stylesheet\" href=\"../styl.css\"></head><body><div></div>\(czech)</body></html>"
+            try #require(text.data(using: encoding)).write(to: html)
+            let pdf = try await convertDocument(html, to: .pdf, in: folder, tools: noTools)
+            #expect(PDFDocument(url: pdf)?.string?.contains(czech) == true, "\(charset)")
+            #expect(try pixelCount(try ImageEngine.load(pdf).image) { $0 > 200 && $1 < 80 && $2 < 80 } > 1000, "\(charset)")
+        }
+    }
+
+    @Test func cancellingWhileThePageLoadsStopsAtOnce() async throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // A local socket that accepts and never answers: the picture keeps loading.
+        let server = socket(AF_INET, SOCK_STREAM, 0)
+        defer { close(server) }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let port = withUnsafeMutablePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { raw in
+                bind(server, raw, length) == 0 && listen(server, 4) == 0 && getsockname(server, raw, &length) == 0
+            }
+        } ? UInt16(bigEndian: address.sin_port) : 0
+        try #require(port != 0)
+        let html = try writeFile("visi.html", "<meta charset=\"utf-8\"><img src=\"http://127.0.0.1:\(port)/a.png\">", in: folder)
+        let start = ContinuousClock.now
+        let job = Task { try await convertDocument(html, to: .pdf, in: folder, tools: noTools) }
+        try await Task.sleep(for: .seconds(1))
+        job.cancel()
+        await #expect(throws: CancellationError.self) { try await job.value }
+        #expect(ContinuousClock.now - start < .seconds(5))
+    }
+
+    private func pixelCount(_ image: CGImage, where matches: (UInt8, UInt8, UInt8) -> Bool) throws -> Int {
+        let context = try #require(CGContext(
+            data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let bytes = UnsafeRawBufferPointer(start: try #require(context.data), count: image.width * image.height * 4)
+        return stride(from: 0, to: bytes.count, by: 4).count { matches(bytes[$0], bytes[$0 + 1], bytes[$0 + 2]) }
+    }
+
     @Test func longTextFlowsOverSeveralPages() async throws {
         let folder = try makeFolder()
         defer { try? FileManager.default.removeItem(at: folder) }

@@ -51,14 +51,17 @@ struct SettingsView: View {
                 Label(pane.title, systemImage: pane.symbol)
                     .tag(pane)
             }
-            .navigationSplitViewColumnWidth(min: 170, ideal: 180, max: 220)
+            .navigationSplitViewColumnWidth(min: 190, ideal: 200, max: 240)
             .toolbar(removing: .sidebarToggle)
         } detail: {
             let pane = selection ?? .general
             detail(for: pane)
+                // A pane must never ask for more than the window has: its minimum size would grow the whole split
+                // view past the window and push the sidebar out of sight.
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                 .navigationTitle(pane.title)
         }
-        .frame(minWidth: 720, minHeight: 600)
+        .frame(minWidth: 760, minHeight: 560)
     }
 
     @ViewBuilder

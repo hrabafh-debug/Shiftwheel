@@ -13,7 +13,7 @@ struct AppearanceSettingsPane: View {
     var body: some View {
         VStack(spacing: 0) {
             AppearancePreview(appearance: appearance, wheelScale: wheelScale)
-                .frame(height: 300)
+                .frame(height: 290)
             Divider()
             form
         }
@@ -27,8 +27,13 @@ struct AppearanceSettingsPane: View {
                 }
                 .pickerStyle(.segmented)
                 percentSlider(
-                    appearance.theme == .glass ? "Sytost skla" : "Neprůhlednost disku",
+                    appearance.theme == .glass ? "Sytost skla" : "Neprůhlednost podkladu",
                     value: model.binding(\.appearance.discOpacity), range: WheelAppearance.discOpacityRange
+                )
+                .disabled(appearance.theme == .clear)
+                percentSlider(
+                    "Neprůhlednost dílků",
+                    value: model.binding(\.appearance.petalOpacity), range: WheelAppearance.petalOpacityRange
                 )
             }
 

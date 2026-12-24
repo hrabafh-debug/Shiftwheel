@@ -152,6 +152,8 @@ struct QualitySettings: Codable, Equatable, Sendable {
     var gifMaxWidth = 640
     var gifMaxSeconds = 60
     var pdfRenderDPI = 300
+    var pdfPage = PDFPageStyle.image
+    var pdfKeepsTransparency = true
     var compression = CompressionSettings()
 
     static let imageQualityRange = 0.3...1.0
@@ -184,6 +186,8 @@ struct QualitySettings: Codable, Equatable, Sendable {
         gifMaxWidth = container.lenient(.gifMaxWidth, fallback.gifMaxWidth)
         gifMaxSeconds = container.lenient(.gifMaxSeconds, fallback.gifMaxSeconds)
         pdfRenderDPI = container.lenient(.pdfRenderDPI, fallback.pdfRenderDPI)
+        pdfPage = container.lenient(.pdfPage, fallback.pdfPage)
+        pdfKeepsTransparency = container.lenient(.pdfKeepsTransparency, fallback.pdfKeepsTransparency)
         compression = container.lenient(.compression, fallback.compression)
     }
 
@@ -211,7 +215,8 @@ struct QualitySettings: Codable, Equatable, Sendable {
     var imageOptions: ImageEngine.Options {
         ImageEngine.Options(
             jpegQuality: jpegQuality, heicQuality: heicQuality, avifQuality: avifQuality,
-            webpQuality: webpQuality, pdfRenderDPI: Double(pdfRenderDPI)
+            webpQuality: webpQuality, pdfRenderDPI: Double(pdfRenderDPI),
+            pdfPage: pdfPage, pdfKeepsTransparency: pdfKeepsTransparency
         )
     }
 
@@ -406,7 +411,16 @@ struct Preferences: Codable, Equatable, Sendable {
 /// Thread-safe holder of the current `Preferences`, persisted as JSON in UserDefaults. Safe to read from the job queue.
 /// `@unchecked`: the state is behind a lock and `UserDefaults` is documented as thread-safe.
 final class PreferencesStore: @unchecked Sendable {
-    static let shared = PreferencesStore()
+    /// A test run hosts this app under its own bundle id – it gets separate storage, so it never touches the
+    /// settings of the person running it.
+    static let shared = PreferencesStore(defaults: isRunningTests ? UserDefaults(suiteName: testSuiteName) ?? .standard : .standard)
+    static let testSuiteName = "app.shiftwheel.Shiftwheel.tests"
+
+    private static var isRunningTests: Bool {
+        let environment = ProcessInfo.processInfo.environment
+        return environment["XCTestConfigurationFilePath"] != nil || environment["XCTestBundlePath"] != nil
+    }
+
     static let storageKey = "preferences"
 
     private let defaults: UserDefaults

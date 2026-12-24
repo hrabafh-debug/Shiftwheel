@@ -36,20 +36,28 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     private func makeWindow() -> NSWindow {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 820, height: 640),
+            contentRect: NSRect(x: 0, y: 0, width: 880, height: 680),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = "Nastavení Shiftwheel"
-        window.contentViewController = NSHostingController(rootView: makeContent())
+        let hosting = NSHostingController(rootView: makeContent())
+        // The window decides the size, not the pane that happens to be shown.
+        hosting.sizingOptions = []
+        window.contentViewController = hosting
+        window.contentMinSize = NSSize(width: 760, height: 560)
         window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false
         window.collectionBehavior.insert(.moveToActiveSpace)
         window.delegate = self
-        window.setContentSize(NSSize(width: 820, height: 640))
+        window.setContentSize(NSSize(width: 880, height: 680))
         window.center()
         window.setFrameAutosaveName("ShiftwheelSettings")
+        // A frame saved on a display that is gone, or by an older layout, must not leave the window off-screen.
+        if !NSScreen.screens.contains(where: { $0.visibleFrame.intersection(window.frame).height > 200 }) {
+            window.center()
+        }
         return window
     }
 

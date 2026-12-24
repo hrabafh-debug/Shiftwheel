@@ -80,18 +80,39 @@ struct WheelSlot: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// Which petals the wheel shows, and in what order, for each file type and page. Only differences from the built-in
-/// order are stored: a category / page without an entry uses the defaults, and petals that are not mentioned
+/// Which petals the wheel shows and where, for each file type. `custom` holds wheels put together in the editor and
+/// wins; `layouts` is the older format (order and hidden petals of the built-in pages), still honoured until the
+/// type is edited. Only differences from the built-in order are stored: a category / page without an entry uses the defaults, and petals that are not mentioned
 /// (new in a later version) keep their default place after the listed ones.
 struct WheelConfiguration: Codable, Equatable, Sendable {
     /// category → page → petals in the user's order.
     private(set) var layouts: [String: [String: [WheelSlot]]] = [:]
+    /// category → pages of the user's own wheel.
+    private(set) var custom: [String: [WheelCustomPage]] = [:]
+    /// Leave out petals that do not apply to the dragged file instead of greying them out in their place.
+    var hidesUnavailable = false
+
+    static let maxPages = 6
 
     init() {}
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         layouts = container.lenient(.layouts, [:])
+        custom = container.lenient(.custom, [:])
+        hidesUnavailable = container.lenient(.hidesUnavailable, false)
+    }
+
+    // MARK: Custom wheels
+
+    func customPages(for category: WheelFileCategory) -> [WheelCustomPage]? { custom[category.rawValue] }
+
+    func isCustomized(category: WheelFileCategory) -> Bool {
+        custom[category.rawValue] != nil || layouts[category.rawValue] != nil
+    }
+
+    mutating func setCustomPages(_ pages: [WheelCustomPage], for category: WheelFileCategory) {
+        custom[category.rawValue] = Array(pages.prefix(Self.maxPages))
     }
 
     // MARK: Reading
@@ -104,7 +125,7 @@ struct WheelConfiguration: Codable, Equatable, Sendable {
         !slots(category: category, page: page).isEmpty
     }
 
-    var isCustomized: Bool { !layouts.isEmpty }
+    var isCustomized: Bool { !layouts.isEmpty || !custom.isEmpty }
 
     /// The stored layout reconciled with the petals that exist now (`defaultIDs`, in default order): unknown ids
     /// are dropped, petals missing from the layout are appended. Used by the settings list.
@@ -152,14 +173,18 @@ struct WheelConfiguration: Codable, Equatable, Sendable {
 
     mutating func reset(category: WheelFileCategory) {
         layouts[category.rawValue] = nil
+        custom[category.rawValue] = nil
     }
 
     mutating func resetAll() {
         layouts = [:]
+        custom = [:]
     }
 
     func sanitized() -> WheelConfiguration {
         var copy = WheelConfiguration()
+        copy.hidesUnavailable = hidesUnavailable
+        copy.custom = custom.mapValues { pages in pages.prefix(Self.maxPages).map { $0.sanitized() } }.filter { !$0.value.isEmpty }
         for (category, pages) in layouts {
             for (page, slots) in pages {
                 var seen = Set<String>()

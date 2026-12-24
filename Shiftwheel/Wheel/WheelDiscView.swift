@@ -7,12 +7,15 @@ struct WheelDisplayItem: Identifiable, Hashable, Sendable {
     let symbol: String?
     /// False for a greyed-out petal (e.g. a missing external tool): it cannot be dropped on.
     let isEnabled: Bool
+    /// The user's own label, shown exactly as they typed it.
+    let isCustomLabel: Bool
 
-    init(_ label: String, symbol: String? = nil, id: String? = nil, isEnabled: Bool = true) {
+    init(_ label: String, symbol: String? = nil, id: String? = nil, isEnabled: Bool = true, isCustomLabel: Bool = false) {
         self.id = id ?? label
         self.label = label
         self.symbol = symbol
         self.isEnabled = isEnabled
+        self.isCustomLabel = isCustomLabel
     }
 }
 
@@ -127,7 +130,7 @@ struct WheelDiscView: View {
                         .font(.system(size: (iconOnly ? 18 : 14) * scale * fontScale, weight: .semibold))
                 }
                 if appearance.content.showsText(hasSymbol: hasSymbol) {
-                    Text(appearance.displayLabel(item.label, hasSymbol: hasSymbol))
+                    Text(item.isCustomLabel ? item.label : appearance.displayLabel(item.label, hasSymbol: hasSymbol))
                         .font(.system(size: 10 * scale * fontScale, weight: .bold))
                         .tracking((appearance.uppercaseLabels ? 0.5 : 0.1) * scale)
                         .lineLimit(1)
@@ -136,6 +139,8 @@ struct WheelDiscView: View {
                 }
             }
             .foregroundStyle(textColor)
+            .shadow(color: haloColor(palette, isHighlighted: isHighlighted), radius: 1.5 * scale)
+            .shadow(color: haloColor(palette, isHighlighted: isHighlighted), radius: 3 * scale)
             .offset(x: offset.dx, y: offset.dy)
         }
         .scaleEffect(isHighlighted && motion.allowsMovement ? 1.045 : 1)
@@ -147,6 +152,12 @@ struct WheelDiscView: View {
         .accessibilityLabel(item.label)
         .accessibilityAddTraits(isHighlighted ? .isSelected : [])
         .accessibilityHint(item.isEnabled ? "" : "Nedostupné")
+    }
+
+    /// See-through petals no longer guarantee contrast, so their text gets a dark (or light) halo.
+    private func haloColor(_ palette: WheelPalette, isHighlighted: Bool) -> Color {
+        guard !isHighlighted, palette.needsTextHalo else { return .clear }
+        return Color(hex: palette.isDark ? 0x000000 : 0xFFFFFF, opacity: 0.9)
     }
 
     private func revealAnimation(index: Int) -> Animation? {
@@ -167,6 +178,7 @@ struct WheelDiscView: View {
                 .font(.system(size: 12 * scale * CGFloat(appearance.fontScale), weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(Color(hex: palette.textHex))
+                .shadow(color: haloColor(palette, isHighlighted: false), radius: 2 * scale)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .minimumScaleFactor(0.7)
